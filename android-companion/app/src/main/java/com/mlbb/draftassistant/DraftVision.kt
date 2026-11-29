@@ -1,6 +1,7 @@
 package com.mlbb.draftassistant
 
 import android.graphics.Bitmap
+import android.graphics.Rect
 import kotlin.math.cos
 import kotlin.math.PI
 import kotlin.math.sqrt
@@ -58,6 +59,23 @@ object DraftVision {
         val x: Float, val y: Float, val width: Float, val height: Float
     )
 
+    private val heroNameCatalog = listOf(
+        "Aamon", "Akai", "Aldous", "Alice", "Alpha", "Alucard", "Angela", "Argus", "Arlott", "Atlas",
+        "Aulus", "Aurora", "Badang", "Balmond", "Bane", "Barats", "Baxia", "Beatrix", "Belerick", "Benedetta",
+        "Brody", "Bruno", "Carmilla", "Cecilion", "Chang'e", "Chip", "Chou", "Cici", "Claude", "Clint",
+        "Cyclops", "Diggie", "Dyrroth", "Edith", "Esmeralda", "Estes", "Eudora", "Fanny", "Faramis", "Floryn",
+        "Franco", "Fredrinn", "Freya", "Gatotkaca", "Gloo", "Gord", "Granger", "Grock", "Guinevere", "Gusion",
+        "Hanabi", "Hanzo", "Harith", "Harley", "Hayabusa", "Helcurt", "Hilda", "Hirara", "Hylos", "Irithel",
+        "Ixia", "Jawhead", "Johnson", "Joy", "Julian", "Kadita", "Kagura", "Kaja", "Kalea", "Karina",
+        "Karrie", "Khaleed", "Khufra", "Kimmy", "Lancelot", "Lapu-Lapu", "Layla", "Leomord", "Lesley", "Ling",
+        "Lolita", "Lukas", "Lunox", "Luo Yi", "Lylia", "Marcel", "Martis", "Masha", "Mathilda", "Melissa",
+        "Minotaur", "Minsitthar", "Miya", "Moskov", "Nana", "Natalia", "Natan", "Nolan", "Novaria", "Obsidia",
+        "Odette", "Paquito", "Pharsa", "Phoveus", "Popol and Kupa", "Rafaela", "Roger", "Ruby", "Saber", "Selena",
+        "Silvanna", "Sora", "Sun", "Suyou", "Terizla", "Thamuz", "Tigreal", "Uranus", "Vale", "Valentina",
+        "Valir", "Vexana", "Wanwan", "X.Borg", "Xavier", "Yi Sun-shin", "Yin", "Yu Zhong", "Yve", "Zetian",
+        "Zhask", "Zhuxin", "Zilong"
+    )
+
     private val templateHex = mapOf(
         "Aamon" to listOf("a04e0dc85f5af2bc"),
         "Alice" to listOf("84a30f8d5e76783c"),
@@ -106,7 +124,7 @@ object DraftVision {
     private const val REF_WIDTH = 1536f
     private const val REF_HEIGHT = 716f
 
-    fun analyze(bitmap: Bitmap, ocrText: String): DraftVisionSnapshot {
+    fun analyze(bitmap: Bitmap, ocrText: String, textLines: List<Pair<String, Rect>> = emptyList()): DraftVisionSnapshot {
         val lower = ocrText.lowercase()
         val isDraft = lower.contains("fase ban") ||
             lower.contains("tim lawan memilih") ||
@@ -133,24 +151,54 @@ object DraftVision {
 
         val scanPicks = lower.contains("tim lawan memilih") || lower.contains("timmu memilih") ||
             lower.contains("memilih hero")
+        // OCR labels below the central hero gallery let us build temporary portrait
+        // templates for the heroes actually visible in this draft, not just the seed pack.
+        val activeTemplates = templates + buildGalleryTemplates(bitmap, textLines)
         return DraftVisionSnapshot(
-            scanRegions(bitmap, banLeft),
-            scanRegions(bitmap, banRight),
-            if (scanPicks) scanRegions(bitmap, pickLeft) else emptyList(),
-            if (scanPicks) scanRegions(bitmap, pickRight) else emptyList()
+            scanRegions(bitmap, banLeft, activeTemplates, 20),
+            scanRegions(bitmap, banRight, activeTemplates, 20),
+            if (scanPicks) scanRegions(bitmap, pickLeft, activeTemplates, 16) else emptyList(),
+            if (scanPicks) scanRegions(bitmap, pickRight, activeTemplates, 16) else emptyList()
         )
     }
 
-    private fun scanRegions(bitmap: Bitmap, regions: List<Region>): List<HeroSlotMatch> {
+    private fun buildGalleryTemplates(bitmap: Bitmap, textLines: List<Pair<String, Rect>>): List<Template> {
+        val sx = bitmap.width / REF_WIDTH
+        val sy = bitmap.height / REF_HEIGHT
+        val result = mutableListOf<Template>()
+        for ((rawLabel, bounds) in textLines) {
+            val label = rawLabel.trim().replace(Regex("^[^A-Za-z]+"), "").replace(Regex("[^A-Za-z0-9 .'-]"), "").trim()
+            val heroName = heroNameCatalog.firstOrNull {
+                label.equals(it, ignoreCase = true) || label.endsWith(it, ignoreCase = true)
+            } ?: continue
+            val centerX = bounds.exactCenterX() / sx
+            val centerY = (bounds.top.toFloat() - 53f * sy) / sy
+            val region = Region("GALLERY", "TEMPLATE", result.size + 1, centerX, centerY, 72f, 72f)
+            val crop = cropRegion(bitmap, region) ?: continue
+            try {
+                result.add(Template(heroName, perceptualHash(crop)))
+            } finally {
+                crop.recycle()
+            }
+        }
+        return result.distinctBy { it.name }
+    }
+
+    private fun scanRegions(
+        bitmap: Bitmap,
+        regions: List<Region>,
+        candidateTemplates: List<Template>,
+        maxDistance: Int
+    ): List<HeroSlotMatch> {
         val found = mutableListOf<HeroSlotMatch>()
         for (region in regions) {
             val crop = cropRegion(bitmap, region) ?: continue
             try {
                 val hash = perceptualHash(crop)
-                val best = templates.minByOrNull { java.lang.Long.bitCount(hash xor it.hash) }
+                val best = candidateTemplates.minByOrNull { java.lang.Long.bitCount(hash xor it.hash) }
                 if (best != null) {
                     val distance = java.lang.Long.bitCount(hash xor best.hash)
-                    if (distance <= MAX_DISTANCE) {
+                    if (distance <= maxDistance) {
                         found.add(HeroSlotMatch(best.name, region.side, region.slot, region.index, distance))
                     }
                 }
