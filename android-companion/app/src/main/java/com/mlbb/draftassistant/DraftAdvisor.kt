@@ -131,8 +131,13 @@ object DraftAdvisor {
         } else {
             out.append("Nama hero belum terbaca dari teks layar. Portrait hero belum dikenali otomatis.\n\n")
         }
-        out.append("PRIORITAS BAN (DATA SEMUA RANK, 29 NOV):\n")
+        out.append("PRIORITAS BAN • MYTHIC (29 NOV, PATCH 2.2.23):\n")
         banMeta.forEachIndexed { i, item -> out.append("${i + 1}. $item\n") }
+        val buildHero = detected.firstOrNull { coreBuilds.containsKey(it) }
+        if (buildHero != null) {
+            out.append("\nCORE BUILD REFERENSI • $buildHero:\n")
+            coreBuilds[buildHero].orEmpty().forEach { out.append("• $it\n") }
+        }
         out.append("\nSARAN ITEM SITUASIONAL:\n")
         val items = mutableListOf<String>()
         if (detected.any { it in setOf("Estes", "Floryn", "Rafaela", "Minotaur", "Masha", "Fredrinn") }) {
@@ -151,7 +156,7 @@ object DraftAdvisor {
             items.add("Tunggu komposisi musuh terbaca; pilih defense sesuai sumber damage dan efek lawan.")
         }
         items.take(3).forEach { out.append("• $it\n") }
-        out.append("\nCatatan: rekomendasi masih heuristik. OCR teks tidak dapat mengenali portrait hero; verifikasi pick/ban sebelum mengikuti saran.")
+        out.append("\nCatatan: statistik ban berasal dari ranked Mythic, bukan jaminan untuk setiap draft. Build adalah core-item referensi dan tetap perlu disesuaikan dengan lawan. OCR teks belum dapat mengenali portrait hero; verifikasi pick/ban sebelum mengikuti saran.")
         return out.toString()
     }
 }
