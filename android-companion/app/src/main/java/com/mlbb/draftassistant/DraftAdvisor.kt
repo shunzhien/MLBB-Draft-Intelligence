@@ -50,7 +50,27 @@ object DraftAdvisor {
         Hero("Franco", "Roam", setOf("tank", "suppress", "pickoff")),
         Hero("Dyrroth", "EXP", setOf("fighter", "anti-tank", "burst")),
         Hero("Karrie", "Gold", setOf("marksman", "anti-tank", "true-damage")),
-        Hero("Masha", "EXP", setOf("fighter", "dive", "anti-tank"))
+        Hero("Eudora", "Mid", setOf("mage", "burst", "lock")),
+        Hero("Ixia", "Gold", setOf("marksman", "aoe", "range")),
+        Hero("Beatrix", "Gold", setOf("marksman", "burst", "range")),
+        Hero("Sora", "EXP", setOf("fighter", "mobility", "control")),
+        Hero("Lesley", "Gold", setOf("marksman", "true-damage", "range")),
+        Hero("Natalia", "Roam", setOf("assassin", "stealth", "pickoff")),
+        Hero("X.Borg", "EXP", setOf("fighter", "true-damage", "sustain")),
+        Hero("Natan", "Gold", setOf("marksman", "magic", "late")),
+        Hero("Joy", "Jungle", setOf("assassin", "mobility", "magic")),
+        Hero("Ruby", "EXP", setOf("fighter", "lifesteal", "control")),
+        Hero("Baxia", "Jungle", setOf("tank", "anti-heal", "anti-sustain")),
+        Hero("Faramis", "Mid", setOf("support", "teamfight", "revive")),
+        Hero("Alice", "EXP", setOf("mage", "sustain", "late")),
+        Hero("Phoveus", "EXP", setOf("fighter", "anti-dash", "control")),
+        Hero("Esmeralda", "EXP", setOf("mage", "shield", "sustain")),
+        Hero("Alpha", "EXP", setOf("fighter", "true-damage", "sustain")),
+        Hero("Yve", "Mid", setOf("mage", "zone", "poke")),
+        Hero("Layla", "Gold", setOf("marksman", "range", "late")),
+        Hero("Leomord", "Jungle", setOf("fighter", "mobility", "dive")),
+        Hero("Aamon", "Jungle", setOf("assassin", "stealth", "burst")),
+        Hero("Atlas", "Roam", setOf("tank", "engage", "control"))
     )
 
     private val counters = mapOf(
@@ -115,7 +135,8 @@ object DraftAdvisor {
             text.contains("boots") || text.contains("physical attack") || text.contains("magic power") -> "DALAM PERTANDINGAN"
             else -> "LAYAR MLBB TERBACA"
         }
-        val detected = heroes.map { it.name }.distinct().filter { raw.contains(it, ignoreCase = true) }
+        val draftOrMatch = phase != "LAYAR MLBB TERBACA" && phase != "PERSIAPAN DRAFT"
+        val detected = if (draftOrMatch) heroes.map { it.name }.distinct().filter { raw.contains(it, ignoreCase = true) } else emptyList()
         val out = StringBuilder()
         out.append("ORIGINAL SERVER • PATCH 2.2.23\n")
         out.append("$phase\n")
