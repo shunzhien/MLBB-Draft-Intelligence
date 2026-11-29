@@ -61,6 +61,16 @@ class MainActivity : Activity() {
             setOnClickListener { ensureOverlayPermissionThenCapture() }
         }, LinearLayout.LayoutParams(-1, -2))
         root.addView(Button(this).apply {
+            text = "TAMPILKAN PANEL LAGI"
+            setOnClickListener {
+                val show = Intent(this@MainActivity, CaptureService::class.java).apply {
+                    action = CaptureService.ACTION_SHOW_PANEL
+                }
+                startService(show)
+                status.text = "Meminta panel ditampilkan kembali jika sesi capture masih aktif."
+            }
+        }, LinearLayout.LayoutParams(-1, -2))
+        root.addView(Button(this).apply {
             text = "HENTIKAN"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, CaptureService::class.java))
