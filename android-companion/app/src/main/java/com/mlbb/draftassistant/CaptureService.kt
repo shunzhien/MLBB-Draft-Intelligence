@@ -23,17 +23,21 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlin.math.abs
 
 class CaptureService : Service() {
     companion object {
         const val EXTRA_RESULT_CODE = "capture_result_code"
         const val EXTRA_RESULT_DATA = "capture_result_data"
+        const val ACTION_SHOW_PANEL = "com.mlbb.draftassistant.SHOW_PANEL"
         private const val CHANNEL_ID = "mlbb_capture"
         private const val NOTIFICATION_ID = 702
     }
@@ -42,7 +46,10 @@ class CaptureService : Service() {
     private var reader: ImageReader? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var overlayRoot: LinearLayout? = null
+    private var overlayHeader: TextView? = null
     private var overlayBody: TextView? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
+    private var collapsed = false
     private var lastText = ""
     private var lastOcrAt = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -51,6 +58,12 @@ class CaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_SHOW_PANEL) {
+            if (projection != null && overlayRoot == null) createOverlay()
+            updateNotification(if (overlayRoot != null) "Panel ditampilkan kembali." else "Capture belum aktif. Buka aplikasi dan mulai capture.")
+            return START_NOT_STICKY
+        }
+
         createChannel()
         val notification = buildNotification("Menyiapkan pembacaan layar.")
         if (Build.VERSION.SDK_INT >= 29) {
@@ -91,6 +104,7 @@ class CaptureService : Service() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun createOverlay() {
+        if (overlayRoot != null) return
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
             updateNotification("Izin tampil di atas aplikasi lain belum aktif.")
             return
@@ -98,46 +112,147 @@ class CaptureService : Service() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(10), dp(8), dp(10), dp(10))
             background = GradientDrawable().apply {
-                setColor(Color.argb(238, 12, 22, 38))
-                cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.rgb(70, 125, 190))
+                setColor(Color.argb(242, 10, 19, 35))
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), Color.rgb(72, 145, 220))
             }
         }
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val heading = TextView(this).apply {
-            text = "MLBB DRAFT INTELLIGENCE"
-            setTextColor(Color.rgb(125, 185, 255))
-            textSize = 12f
+            text = "MLBB DRAFT • ORIGINAL"
+            setTextColor(Color.rgb(135, 194, 255))
+            textSize = 11f
+            setPadding(dp(3), dp(7), dp(5), dp(7))
+            isSingleLine = true
         }
-        val body = TextView(this).apply {
-            text = "Membaca layar MLBB...\nMenunggu teks game."
+        val spacer = View(this)
+        val minimize = TextView(this).apply {
+            text = "—"
+            textSize = 20f
+            gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            textSize = 12f
-            setPadding(0, dp(7), 0, 0)
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+            setOnClickListener { toggleCollapsed() }
         }
-        panel.addView(heading)
+        val close = TextView(this).apply {
+            text = "×"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(255, 155, 155))
+            setPadding(dp(10), dp(2), dp(4), dp(2))
+            setOnClickListener { removeOverlay() }
+        }
+        headerRow.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        headerRow.addView(minimize)
+        headerRow.addView(close)
+        val body = TextView(this).apply {
+            text = "Screen capture aktif.\nMenunggu frame MLBB..."
+            setTextColor(Color.WHITE)
+            textSize = 11.5f
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(dp(3), dp(7), dp(3), dp(2))
+        }
+        panel.addView(headerRow)
         panel.addView(body)
+
+        val overlayType = if (Build.VERSION.SDK_INT >= 26) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
         val params = WindowManager.LayoutParams(
-            dp(286),
+            dp(310),
             WindowManager.LayoutParams.WRAP_CONTENT,
-            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
             x = dp(8)
-            y = dp(95)
+            y = dp(92)
         }
+
+        // Drag the title area. A tap on the title expands a minimized panel.
+        heading.setOnTouchListener(object : View.OnTouchListener {
+            private var downRawX = 0f
+            private var downRawY = 0f
+            private var startX = 0
+            private var startY = 0
+            private var moved = false
+
+            override fun onTouch(v: View, event: MotionEvent): Boolean {
+                val p = overlayParams ?: return false
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        startX = p.x
+                        startY = p.y
+                        moved = false
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.rawX - downRawX
+                        val dy = event.rawY - downRawY
+                        if (abs(dx) > dp(5) || abs(dy) > dp(5)) moved = true
+                        if (moved) {
+                            // With END gravity, moving right decreases the x offset.
+                            p.x = (startX - dx.toInt()).coerceAtLeast(0)
+                            p.y = (startY + dy.toInt()).coerceAtLeast(0)
+                            try { wm.updateViewLayout(panel, p) } catch (_: Exception) {}
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!moved && collapsed) toggleCollapsed()
+                        return true
+                    }
+                }
+                return true
+            }
+        })
+
         try {
             wm.addView(panel, params)
             overlayRoot = panel
+            overlayHeader = heading
             overlayBody = body
+            overlayParams = params
+            collapsed = false
         } catch (e: Exception) {
             updateNotification("Panel overlay gagal tampil: ${e.javaClass.simpleName}")
         }
+    }
+
+    private fun toggleCollapsed() {
+        val panel = overlayRoot ?: return
+        val body = overlayBody ?: return
+        val header = overlayHeader ?: return
+        val params = overlayParams ?: return
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        collapsed = !collapsed
+        body.visibility = if (collapsed) View.GONE else View.VISIBLE
+        header.text = if (collapsed) "MLBB • TAP UNTUK BUKA" else "MLBB DRAFT • ORIGINAL"
+        params.width = dp(if (collapsed) 190 else 310)
+        try { wm.updateViewLayout(panel, params) } catch (_: Exception) {}
+    }
+
+    private fun removeOverlay() {
+        val panel = overlayRoot ?: return
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        try { wm.removeView(panel) } catch (_: Exception) {}
+        overlayRoot = null
+        overlayHeader = null
+        overlayBody = null
+        overlayParams = null
+        updateNotification("Panel ditutup. Capture tetap berjalan; buka aplikasi untuk menampilkan lagi.")
     }
 
     private fun setOverlayText(text: String) {
@@ -158,7 +273,7 @@ class CaptureService : Service() {
                 image = imageReader.acquireLatestImage()
                 if (image != null) {
                     val now = System.currentTimeMillis()
-                    if (now - lastOcrAt < 1100L) {
+                    if (now - lastOcrAt < 1200L) {
                         image.close()
                         image = null
                         return@setOnImageAvailableListener
@@ -171,29 +286,32 @@ class CaptureService : Service() {
                             val lines = result.text.lineSequence()
                                 .map { it.trim() }
                                 .filter { it.isNotBlank() }
-                                .filterNot { it.contains("MLBB DRAFT INTELLIGENCE", true) || it.contains("Membaca layar MLBB", true) }
-                                .take(12)
+                                .filterNot { line ->
+                                    line.contains("MLBB DRAFT", true) ||
+                                    line.contains("ORIGINAL SERVER", true) ||
+                                    line.contains("PRIORITAS BAN", true) ||
+                                    line.contains("SARAN ITEM", true) ||
+                                    line.contains("HERO YANG TERBACA", true) ||
+                                    line.contains("OPSIONAL COUNTER", true) ||
+                                    line.contains("Nama hero belum", true) ||
+                                    line.contains("Catatan:", true) ||
+                                    line.matches(Regex("^[1-5]\\.\\s.*"))
+                                }
+                                .take(30)
                                 .toList()
                             val text = lines.joinToString(" • ")
                             if (text.isNotBlank() && text != lastText) {
                                 lastText = text
-                                val phase = when {
-                                    text.contains("Fase Ban", true) -> "FASE BAN TERDETEKSI"
-                                    text.contains("Tim Lawan Memilih", true) -> "TIM LAWAN SEDANG PICK"
-                                    text.contains("Timmu Memilih", true) || text.contains("Timmu Memilih", true) -> "TIM KAMU SEDANG PICK"
-                                    text.contains("Memilih Hero", true) -> "FASE PEMILIHAN HERO"
-                                    text.contains("Lane Saat Ini", true) -> "LOBBY / PEMILIHAN LANE"
-                                    else -> "LAYAR TERBACA"
-                                }
-                                val preview = text.take(235)
-                                setOverlayText(
-                                    "$phase\n\nTeks terbaca:\n$preview\n\nAnalisis hero otomatis sedang dikembangkan. Teks ini belum dianggap sebagai daftar pick/ban."
-                                )
+                                val advice = DraftAdvisor.analyze(text)
+                                setOverlayText(advice)
+                                val phase = advice.lineSequence().firstOrNull().orEmpty()
                                 updateNotification("$phase • OCR aktif")
+                            } else if (text.isBlank() && lastText.isBlank()) {
+                                setOverlayText("OCR aktif, menunggu teks game yang terbaca.\nJika draft hanya menampilkan portrait hero, versi ini belum bisa mengenali gambarnya.")
                             }
                         }
                         .addOnFailureListener {
-                            setOverlayText("OCR aktif, tetapi frame ini belum terbaca. Pastikan MLBB tidak memblokir capture.")
+                            setOverlayText("OCR aktif, tetapi frame ini belum terbaca. Coba pastikan MLBB tidak sedang menampilkan transisi.")
                         }
                         .addOnCompleteListener { capturedImage.close() }
                     image = null
@@ -213,7 +331,7 @@ class CaptureService : Service() {
             null,
             mainHandler
         )
-        setOverlayText("Screen capture aktif.\nMenunggu frame MLBB...")
+        setOverlayText("Screen capture aktif.\nPanel bisa digeser dari judul, diminimalkan dengan —, atau ditutup dengan ×.")
         updateNotification("Screen capture + panel overlay aktif. Buka MLBB.")
     }
 
@@ -238,12 +356,7 @@ class CaptureService : Service() {
     }
 
     override fun onDestroy() {
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        overlayRoot?.let {
-            try { wm.removeView(it) } catch (_: Exception) {}
-        }
-        overlayRoot = null
-        overlayBody = null
+        removeOverlay()
         virtualDisplay?.release()
         reader?.close()
         projection?.stop()
