@@ -152,7 +152,6 @@ object DraftAdvisor {
         out.append("────────────────\n")
         if (isDraftPhase) {
             out.append(vision.summary()).append("\n\n")
-            out.append("PREDIKSI BAN LAWAN • REFERENSI META\n")
         }
         if (detected.isNotEmpty()) {
             out.append("HERO YANG TERBACA: ${detected.take(5).joinToString(", ")}\n\n")
@@ -167,8 +166,14 @@ object DraftAdvisor {
         } else {
             out.append("Nama hero belum terbaca dari teks layar.\n\n")
         }
-        out.append("PRIORITAS BAN • SNAPSHOT REFERENSI MYTHIC (29 NOV 2026):\n")
-        banMeta.forEachIndexed { i, item -> out.append("${i + 1}. $item\n") }
+        val alreadyBanned = (vision.bansOwn + vision.bansEnemy).map { it.hero }.toSet()
+        val suggestedBans = banMeta.filterNot { it.substringBefore(" —") in alreadyBanned }.take(3)
+        out.append("PRIORITAS BAN DISARANKAN • SNAPSHOT MYTHIC 29 NOV 2026:\n")
+        if (suggestedBans.isEmpty()) {
+            out.append("Tidak ada kandidat tambahan dari snapshot ini.\n")
+        } else {
+            suggestedBans.forEachIndexed { i, item -> out.append("${i + 1}. $item\n") }
+        }
         out.append("\nSARAN PICK PER LANE (REFERENSI):\n")
         out.append("EXP: Sun / Masha / Argus\n")
         out.append("Jungle: Hirara / Nolan / Saber\n")
