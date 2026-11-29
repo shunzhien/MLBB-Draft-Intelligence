@@ -3,6 +3,7 @@ package com.mlbb.draftassistant
 import android.graphics.Bitmap
 import kotlin.math.cos
 import kotlin.math.PI
+import kotlin.math.sqrt
 
 data class HeroSlotMatch(
     val hero: String,
@@ -62,7 +63,7 @@ object DraftVision {
         "Alice" to listOf("84a30f8d5e76783c"),
         "Alpha" to listOf("fc235b5e4e7920a4"),
         "Alucard" to listOf("c038c7e03d775867"),
-        "Argus" to listOf("83785e3f6b68608d"),
+        "Argus" to listOf("83785e3f6b6860a5"),
         "Badang" to listOf("9d6964985366eaac", "9373718f6831e585"),
         "Balmond" to listOf("911e373d6ee2c125"),
         "Bane" to listOf("8a756a8e3c59d2a6"),
@@ -79,14 +80,14 @@ object DraftVision {
         "Hirara" to listOf("95656ca7f49c524a"),
         "Julian" to listOf("956d53946d82657a", "916b569568d66972"),
         "Kaja" to listOf("c5843d9f0af4d34a"),
-        "Khaleed" to listOf("83542aecd11b6e6d"),
+        "Khaleed" to listOf("83542aecd11b6b6d"),
         "Lancelot" to listOf("de6e00909b332777"),
         "Lapu-Lapu" to listOf("af548fad02656a6a"),
         "Leomord" to listOf("96355ba6496a6d25", "96317a8d4b6a6b25"),
         "Ling" to listOf("86f044a6739a959f"),
         "Martis" to listOf("96f375c547241c9a", "94e649cd0d2d9dd2"),
         "Miya" to listOf("d56253d30e0d4cf3"),
-        "Nolan" to listOf("8ac614f7424f4ba7"),
+        "Nolan" to listOf("8ec614f742474ba7"),
         "Silvanna" to listOf("950f40b3913f4d6e", "911c43b7977c4f60"),
         "Sun" to listOf("922e409d59b387be", "907849f853e6acf8"),
         "Yi Sun-shin" to listOf("8c76748dda2871b6"),
@@ -198,7 +199,9 @@ object DraftVision {
                         sum += gray[row + x] * cosTable[u][x] * cy
                     }
                 }
-                coeffs[u * 8 + v] = sum
+                val alphaU = if (u == 0) sqrt(1.0 / 32.0) else sqrt(2.0 / 32.0)
+                val alphaV = if (v == 0) sqrt(1.0 / 32.0) else sqrt(2.0 / 32.0)
+                coeffs[u * 8 + v] = sum * alphaU * alphaV
             }
         }
         val median = coeffs.drop(1).sorted()[31]
