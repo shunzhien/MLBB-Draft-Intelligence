@@ -292,7 +292,12 @@ class CaptureService : Service() {
                     recognizer.process(input)
                         .addOnSuccessListener { result ->
                             val rawText = result.text
-                            val vision = DraftVision.analyze(bitmap, rawText)
+                            val textLines = result.textBlocks.flatMap { block ->
+                                block.lines.mapNotNull { line ->
+                                    line.boundingBox?.let { bounds -> line.text to android.graphics.Rect(bounds) }
+                                }
+                            }
+                            val vision = DraftVision.analyze(bitmap, rawText, textLines)
                             val lines = rawText.lineSequence()
                                 .map { it.trim() }
                                 .filter { it.isNotBlank() }
