@@ -88,7 +88,8 @@ class CaptureService : Service() {
             try {
                 image = imageReader.acquireLatestImage()
                 if (image != null) {
-                    val input = InputImage.fromMediaImage(image, 0)
+                    val capturedImage = image
+                    val input = InputImage.fromMediaImage(capturedImage, 0)
                     recognizer.process(input)
                         .addOnSuccessListener { result ->
                             val text = result.text.lineSequence()
@@ -103,7 +104,7 @@ class CaptureService : Service() {
                         .addOnFailureListener {
                             updateNotification("OCR gagal membaca frame. Coba kembali.")
                         }
-                        .addOnCompleteListener { image.close() }
+                        .addOnCompleteListener { capturedImage.close() }
                     image = null
                 }
             } catch (_: Exception) {
