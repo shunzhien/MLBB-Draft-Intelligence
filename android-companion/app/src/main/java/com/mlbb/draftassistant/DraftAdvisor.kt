@@ -1,0 +1,135 @@
+package com.mlbb.draftassistant
+
+object DraftAdvisor {
+    private data class Hero(val name: String, val lane: String, val tags: Set<String>)
+    private val heroes = listOf(
+        Hero("Hirara", "Mid", setOf("magic", "burst", "control")),
+        Hero("Belerick", "Roam", setOf("tank", "taunt", "anti-basic")),
+        Hero("Obsidia", "Gold", setOf("marksman", "range", "late")),
+        Hero("Sun", "EXP", setOf("fighter", "clone", "push")),
+        Hero("Estes", "Roam", setOf("healer", "sustain")),
+        Hero("Masha", "EXP", setOf("fighter", "dive", "anti-tank")),
+        Hero("Argus", "EXP", setOf("fighter", "sustain", "dive")),
+        Hero("Marcel", "Roam", setOf("tank", "control")),
+        Hero("Diggie", "Roam", setOf("support", "anti-cc")),
+        Hero("Khufra", "Roam", setOf("tank", "anti-dash", "engage")),
+        Hero("Floryn", "Roam", setOf("healer", "support")),
+        Hero("Minotaur", "Roam", setOf("tank", "heal", "engage")),
+        Hero("Rafaela", "Roam", setOf("healer", "speed")),
+        Hero("Valir", "Mid", setOf("mage", "anti-dive", "poke")),
+        Hero("Bruno", "Gold", setOf("marksman", "burst", "crit")),
+        Hero("Aldous", "EXP", setOf("fighter", "burst", "late")),
+        Hero("Lolita", "Roam", setOf("tank", "anti-projectile")),
+        Hero("Edith", "EXP", setOf("tank", "control", "hybrid")),
+        Hero("Irithel", "Gold", setOf("marksman", "aoe", "mobility")),
+        Hero("Hanabi", "Gold", setOf("marksman", "bounce", "shield")),
+        Hero("Aulus", "Jungle", setOf("fighter", "late", "basic")),
+        Hero("Carmilla", "Roam", setOf("tank", "teamfight", "control")),
+        Hero("Zhask", "Mid", setOf("mage", "push", "zone")),
+        Hero("Minsitthar", "EXP", setOf("fighter", "anti-dash", "control")),
+        Hero("Xavier", "Mid", setOf("mage", "range", "poke")),
+        Hero("Ling", "Jungle", setOf("assassin", "mobility", "burst")),
+        Hero("Gord", "Mid", setOf("mage", "true-damage", "poke")),
+        Hero("Benedetta", "EXP", setOf("fighter", "mobility", "dive")),
+        Hero("Lunox", "Mid", setOf("mage", "anti-tank", "burst")),
+        Hero("Cyclops", "Mid", setOf("mage", "sustain", "lock")),
+        Hero("Fredrinn", "Jungle", setOf("tank", "sustain", "control")),
+        Hero("Saber", "Jungle", setOf("assassin", "lock", "burst")),
+        Hero("Silvanna", "EXP", setOf("fighter", "magic", "lock")),
+        Hero("Barats", "Jungle", setOf("tank", "sustain", "control")),
+        Hero("Gloo", "EXP", setOf("tank", "sustain", "split")),
+        Hero("Hilda", "Roam", setOf("fighter", "early", "invade")),
+        Hero("Kalea", "Roam", setOf("fighter", "heal", "engage")),
+        Hero("Lukas", "EXP", setOf("fighter", "sustain", "burst")),
+        Hero("Nolan", "Jungle", setOf("assassin", "burst", "mobility")),
+        Hero("Guinevere", "EXP", setOf("fighter", "magic", "knockup")),
+        Hero("Claude", "Gold", setOf("marksman", "mobility", "attack-speed")),
+        Hero("Fanny", "Jungle", setOf("assassin", "mobility", "burst")),
+        Hero("Aurora", "Mid", setOf("mage", "freeze", "burst")),
+        Hero("Kaja", "Roam", setOf("support", "suppress", "pickoff")),
+        Hero("Franco", "Roam", setOf("tank", "suppress", "pickoff")),
+        Hero("Dyrroth", "EXP", setOf("fighter", "anti-tank", "burst")),
+        Hero("Karrie", "Gold", setOf("marksman", "anti-tank", "true-damage")),
+        Hero("Masha", "EXP", setOf("fighter", "dive", "anti-tank"))
+    )
+
+    private val counters = mapOf(
+        "Fanny" to listOf("Khufra", "Kaja", "Franco", "Minsitthar"),
+        "Ling" to listOf("Khufra", "Kaja", "Minsitthar"),
+        "Claude" to listOf("Kaja", "Khufra", "Saber"),
+        "Sun" to listOf("Belerick", "Carmilla", "Xavier"),
+        "Estes" to listOf("Carmilla", "Baxia", "Valir"),
+        "Belerick" to listOf("Valir", "Xavier", "Lunox"),
+        "Fredrinn" to listOf("Karrie", "Lunox", "Dyrroth"),
+        "Masha" to listOf("Karrie", "Valir", "Dyrroth"),
+        "Argus" to listOf("Kaja", "Franco", "Valir"),
+        "Hanabi" to listOf("Lolita", "Saber", "Ling"),
+        "Obsidia" to listOf("Saber", "Ling", "Khufra"),
+        "Hirara" to listOf("Saber", "Lolita", "Khufra"),
+        "Guinevere" to listOf("Diggie", "Valir", "Kaja"),
+        "Nolan" to listOf("Khufra", "Minsitthar", "Kaja"),
+        "Aldous" to listOf("Kaja", "Franco", "Khufra"),
+        "Bruno" to listOf("Lolita", "Saber", "Khufra")
+    )
+
+    private val banMeta = listOf(
+        "Hirara — 67.0%",
+        "Belerick — 56.6%",
+        "Obsidia — 56.5%",
+        "Sun — 52.4%",
+        "Estes — 47.9%"
+    )
+
+    fun analyze(raw: String): String {
+        val text = raw.lowercase()
+        val phase = when {
+            text.contains("fase ban") || text.contains("ban phase") -> "FASE BAN"
+            text.contains("tim lawan memilih") || text.contains("opponent is picking") -> "LAWAN SEDANG PICK"
+            text.contains("timmu memilih") || text.contains("your team is picking") -> "TIM KAMU SEDANG PICK"
+            text.contains("memilih hero") || text.contains("pick hero") -> "FASE PICK"
+            text.contains("lane saat ini") -> "PERSIAPAN DRAFT"
+            text.contains("defeat") || text.contains("victory") -> "HASIL PERTANDINGAN"
+            text.contains("equipment") || text.contains("build") -> "MENU ITEM / BUILD"
+            text.contains("boots") || text.contains("physical attack") || text.contains("magic power") -> "DALAM PERTANDINGAN"
+            else -> "LAYAR MLBB TERBACA"
+        }
+        val detected = heroes.map { it.name }.distinct().filter { raw.contains(it, ignoreCase = true) }
+        val out = StringBuilder()
+        out.append("ORIGINAL SERVER • PATCH 2.2.23\n")
+        out.append("$phase\n")
+        out.append("────────────────\n")
+        if (detected.isNotEmpty()) {
+            out.append("HERO YANG TERBACA: ${detected.take(5).joinToString(", ")}\n\n")
+            val counterNames = detected.flatMap { counters[it].orEmpty() }.distinct().filter { it !in detected }.take(4)
+            if (counterNames.isNotEmpty()) {
+                out.append("OPSIONAL COUNTER PICK:\n")
+                counterNames.forEachIndexed { i, name -> out.append("${i + 1}. $name\n") }
+                out.append("\n")
+            }
+        } else {
+            out.append("Nama hero belum terbaca dari teks layar. Portrait hero belum dikenali otomatis.\n\n")
+        }
+        out.append("PRIORITAS BAN (DATA SEMUA RANK, 29 NOV):\n")
+        banMeta.forEachIndexed { i, item -> out.append("${i + 1}. $item\n") }
+        out.append("\nSARAN ITEM SITUASIONAL:\n")
+        val items = mutableListOf<String>()
+        if (detected.any { it in setOf("Estes", "Floryn", "Rafaela", "Minotaur", "Masha", "Fredrinn") }) {
+            items.add("Dominance Ice / Sea Halberd / Necklace of Durance — pertimbangkan anti-heal")
+        }
+        if (detected.any { it in setOf("Claude", "Bruno", "Hanabi", "Irithel", "Obsidia") }) {
+            items.add("Blade Armor / Antique Cuirass — pertimbangkan pertahanan terhadap basic attack/physical")
+        }
+        if (detected.any { it in setOf("Hirara", "Aurora", "Valir", "Xavier", "Lunox", "Zhask") }) {
+            items.add("Athena's Shield atau Radiant Armor — sesuaikan burst vs magic damage berkelanjutan")
+        }
+        if (detected.any { it in setOf("Fredrinn", "Belerick", "Gloo", "Barats", "Edith") }) {
+            items.add("Malefic Roar / Divine Glaive — pertimbangkan penetrasi saat menghadapi frontline tebal")
+        }
+        if (items.isEmpty()) {
+            items.add("Tunggu komposisi musuh terbaca; pilih defense sesuai sumber damage dan efek lawan.")
+        }
+        items.take(3).forEach { out.append("• $it\n") }
+        out.append("\nCatatan: rekomendasi masih heuristik. OCR teks tidak dapat mengenali portrait hero; verifikasi pick/ban sebelum mengikuti saran.")
+        return out.toString()
+    }
+}
