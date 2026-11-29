@@ -293,8 +293,12 @@ class CaptureService : Service() {
                                     line.contains("SARAN ITEM", true) ||
                                     line.contains("HERO YANG TERBACA", true) ||
                                     line.contains("OPSIONAL COUNTER", true) ||
+                                    line.contains("PREDIKSI BAN LAWAN", true) ||
+                                    line.contains("PICK PRIORITAS PER LANE", true) ||
+                                    line.contains("CORE BUILD REFERENSI", true) ||
                                     line.contains("Nama hero belum", true) ||
                                     line.contains("Catatan:", true) ||
+                                    line.matches(Regex("^(EXP|Jungle|Mid|Gold|Roam):.*", RegexOption.IGNORE_CASE)) ||
                                     line.matches(Regex("^[1-5]\\.\\s.*"))
                                 }
                                 .take(30)
