@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1220"><link rel="manifest" href="manifest.webmanifest">
+<title>MLBB Draft Intelligence</title><link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header><b>MLBB <span>Draft Intelligence</span></b><small>ORIGINAL SERVER</small></header>
+<main>
+<section class="hero"><small>SMART DRAFT ASSISTANT</small><h1>Analisis draft.<br><i>Ambil keputusan.</i></h1><p>Masukkan pick tim sendiri dan lawan untuk melihat rekomendasi awal.</p></section>
+<section class="panel"><h2>Draft board</h2><div class="cols"><div><h3>Tim kamu</h3><div id="ally"></div></div><div><h3>Tim lawan</h3><div id="enemy"></div></div></div>
+<label for="hero">Pilih hero</label><select id="hero"></select><div class="buttons"><button id="addA">Tambah tim kamu</button><button id="addE">Tambah tim lawan</button><button class="ghost" id="reset">Reset</button></div>
+<div id="result" class="result"><b>Rekomendasi</b><p>Tambahkan hero untuk memulai analisis.</p></div></section>
+<section class="panel"><h2>Catatan versi</h2><p>Ini MVP berbasis aturan contoh, bukan data win rate atau tier list terverifikasi. Build dan counter harus disesuaikan dengan patch Original Server terbaru.</p></section>
+</main><footer>MLBB Draft Intelligence • MVP</footer>
+<script src="app.js"></script><script>if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js');</script>
+</body></html>
