@@ -141,6 +141,7 @@ object DraftAdvisor {
         out.append("ORIGINAL SERVER • PATCH 2.2.23\n")
         out.append("$phase\n")
         out.append("────────────────\n")
+        out.append("PREDIKSI BAN LAWAN • POLA BAN MYTHIC\n")
         if (detected.isNotEmpty()) {
             out.append("HERO YANG TERBACA: ${detected.take(5).joinToString(", ")}\n\n")
             val counterNames = detected.flatMap { counters[it].orEmpty() }.distinct().filter { it !in detected }.take(4)
@@ -154,6 +155,12 @@ object DraftAdvisor {
         }
         out.append("PRIORITAS BAN • MYTHIC (29 NOV, PATCH 2.2.23):\n")
         banMeta.forEachIndexed { i, item -> out.append("${i + 1}. $item\n") }
+        out.append("\nPICK PRIORITAS PER LANE:\n")
+        out.append("EXP: Sun / Masha / Argus\n")
+        out.append("Jungle: Hirara / Nolan / Saber\n")
+        out.append("Mid: Eudora / Valir / Xavier\n")
+        out.append("Gold: Obsidia / Hanabi / Bruno\n")
+        out.append("Roam: Estes / Belerick / Minotaur\n")
         val buildHero = detected.firstOrNull { coreBuilds.containsKey(it) }
         if (buildHero != null) {
             out.append("\nCORE BUILD REFERENSI • $buildHero:\n")
