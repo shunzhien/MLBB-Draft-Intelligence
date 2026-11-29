@@ -248,10 +248,9 @@ object DraftVision {
             for (v in 0 until 8) {
                 var sum = 0.0
                 for (y in 0 until 32) {
-                    val cy = cosTable[v][y]
                     val row = y * 32
                     for (x in 0 until 32) {
-                        sum += gray[row + x] * cosTable[u][x] * cy
+                        sum += gray[row + x] * cosTable[u][y] * cosTable[v][x]
                     }
                 }
                 val alphaU = if (u == 0) sqrt(1.0 / 32.0) else sqrt(2.0 / 32.0)
