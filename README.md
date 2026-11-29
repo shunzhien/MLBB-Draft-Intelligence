@@ -1,36 +1,36 @@
 # MLBB Draft Intelligence
 
-Android companion and PWA prototype for Mobile Legends: Bang Bang. Scope: **Original Server only**. The current reference snapshot is patch 2.2.23, dated 29 November 2026.
+Android companion and PWA prototype for Mobile Legends: Bang Bang. Scope: **Original Server only**.
 
-## Android Companion
+## Android Companion v0.4.0
 
 - Requests explicit Android MediaProjection consent each session.
-- Uses on-device Google ML Kit text recognition; captured frames are processed locally by this prototype.
-- Shows a floating panel above MLBB.
-- Drag the panel using its title bar.
-- Tap **—** to collapse/expand it.
-- Tap **×** to hide the panel while capture continues.
-- Reopen a hidden panel by returning to the companion and tapping **TAMPILKAN PANEL LAGI**.
-- Stop the capture session from the companion app.
+- Uses on-device Google ML Kit OCR and local bitmap processing.
+- Adds a lightweight perceptual-hash portrait matcher for draft ban/pick slots.
+- Builds temporary hero portrait templates from OCR-readable names and portrait icons in the central hero gallery. This extends recognition beyond the bundled seed set when the hero gallery is visible.
+- Includes a seed portrait-template set calibrated from user-provided Original Server screenshots.
+- Shows a floating panel above MLBB. Drag by the title, collapse with **—**, close with **×**, and reopen from the companion app.
+- The recommendations panel is scrollable to reduce obstruction.
 
-## Draft helper status
+## Draft behavior
 
-The panel currently:
-- Detects some draft/match phases from visible text.
-- Displays a Mythic-ranked ban-priority snapshot: Estes (68.9%), Belerick (62.4%), Obsidia (50.1%), Gloo (47.1%), and Sun (46.8%).
-- Shows a lane-based pick shortlist from the same dated Mythic meta snapshot.
-- Shows heuristic counter suggestions and a few core-build references when hero names are present as readable text.
-- Suggests situational item categories such as anti-heal, physical defense, magic defense, and penetration.
-
-Meta data source: MLBBDex Mythic statistics and tier list, patch 2.2.23, measured 29 November 2026. These are ranked-match statistics, not a prediction of a specific opponent's next action.
+During the visible draft phases:
+- Reads phase labels such as **Fase Ban Pertama**, **Tim Lawan Memilih**, and **Timmu Memilih**.
+- Scans the five top ban slots on each side.
+- Scans the five player portrait regions on each side during pick phases.
+- Shows only portrait candidates that pass a conservative visual-distance threshold and ambiguity-margin check.
+- Uses detected enemy pick candidates to produce counter-pick suggestions; if none pass the threshold, it says the pick is not confidently identified.
+- Does not treat hero names in the central selection gallery as already-selected heroes.
+- Excludes already-recognized bans from the suggested ban shortlist.
 
 ## Important limitations
 
-- It does **not yet recognize hero portraits**. Many MLBB draft slots show only portraits, so OCR alone cannot identify those picks.
-- It does not yet infer the exact draft order, identify which side a detected hero belongs to, or predict an individual opponent's choices.
-- It does not yet read the live in-game scoreboard or item inventory reliably. Build references are not yet tailored to the player's exact hero, role, gold, or enemy damage breakdown.
-- Counter and item suggestions are heuristic prompts, not guaranteed counters or win-rate predictions. Verify them against the actual match and current patch.
-- The PWA remains a manual draft board with an illustrative subset of heroes.
+- Portrait matching is **beta**, not a trained ML model. It uses perceptual hashes and fixed screen regions calibrated to the supplied 1536×716 Original Server screenshots.
+- The initial static template pack covers only a subset of heroes. When OCR can read a hero name in the central gallery, the app attempts to build a temporary portrait template from the icon above that name.
+- Ban icons with overlays, alternate skins, visual effects, unusual aspect ratios, or different UI layouts may not match. Ambiguous matches are deliberately omitted.
+- Player pick cards use splash-style portraits that can differ substantially from the gallery icon. Pick-slot recognition may therefore remain empty until a dedicated reference set or trained model is added.
+- The current ban percentages and lane suggestions are a dated reference snapshot in the code, not a live opponent prediction or guaranteed current-patch meta.
+- The app does not automate taps, bans, picks, or purchases. It only displays suggestions.
 
 ## Build APK
 
