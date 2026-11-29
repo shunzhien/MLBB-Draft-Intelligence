@@ -54,6 +54,18 @@ object DraftAdvisor {
     )
 
     private val counters = mapOf(
+        "Estes" to listOf("Ixia", "Beatrix", "Sora"),
+        "Belerick" to listOf("Lesley", "Natalia", "X.Borg"),
+        "Sun" to listOf("Natan", "Joy", "Ruby"),
+        "Obsidia" to listOf("Baxia", "Estes", "Belerick"),
+        "Gloo" to listOf("Faramis", "Natan", "Alice"),
+        "Hirara" to listOf("Phoveus", "Saber", "Bruno"),
+        "Saber" to listOf("Fredrinn", "Leomord", "Baxia"),
+        "Hilda" to listOf("Aamon", "Esmeralda", "Alpha"),
+        "Floryn" to listOf("Lolita", "Silvanna", "Yin"),
+        "Rafaela" to listOf("Ixia", "Layla", "Silvanna"),
+        "Nolan" to listOf("Saber", "Natalia", "Hilda"),
+        "Minotaur" to listOf("Ixia", "Beatrix", "Yve"),
         "Fanny" to listOf("Khufra", "Kaja", "Franco", "Minsitthar"),
         "Ling" to listOf("Khufra", "Kaja", "Minsitthar"),
         "Claude" to listOf("Kaja", "Khufra", "Saber"),
@@ -72,12 +84,22 @@ object DraftAdvisor {
         "Bruno" to listOf("Lolita", "Saber", "Khufra")
     )
 
+    // Mythic-only ranked snapshot, patch 2.2.23, 29 Nov 2026.
     private val banMeta = listOf(
-        "Hirara — 67.0%",
-        "Belerick — 56.6%",
-        "Obsidia — 56.5%",
-        "Sun — 52.4%",
-        "Estes — 47.9%"
+        "Estes — 68.9%",
+        "Belerick — 62.4%",
+        "Obsidia — 50.1%",
+        "Gloo — 47.1%",
+        "Sun — 46.8%"
+    )
+
+    private val coreBuilds = mapOf(
+        "Estes" to listOf("Flask of the Oasis", "Enchanted Talisman", "Fleeting Time"),
+        "Belerick" to listOf("Thunder Belt", "Dominance Ice", "Guardian Helmet"),
+        "Sun" to listOf("Corrosion Scythe", "Golden Staff", "Demon Hunter Sword"),
+        "Obsidia" to listOf("Windtalker", "Haas' Claws", "Sky Piercer"),
+        "Gloo" to listOf("Cursed Helmet", "Glowing Wand", "Oracle"),
+        "Hirara" to listOf("Hunter Strike", "Sky Piercer", "War Axe")
     )
 
     fun analyze(raw: String): String {
