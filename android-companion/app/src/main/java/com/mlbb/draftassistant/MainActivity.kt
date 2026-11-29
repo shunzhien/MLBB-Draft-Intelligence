@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -17,6 +19,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private val requestCapture = 4102
     private val requestNotifications = 4103
+    private val requestOverlay = 4104
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,7 +44,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         })
         root.addView(TextView(this).apply {
-            text = "ORIGINAL SERVER ONLY\n\nAktifkan pembacaan layar sebelum membuka Mobile Legends. Izin screen capture Android harus disetujui setiap sesi."
+            text = "ORIGINAL SERVER ONLY\n\nVersi uji: screen capture + panel overlay + OCR lokal. Panel akan tampil di atas MLBB setelah semua izin diberikan."
             textSize = 15f
             gravity = Gravity.CENTER
             setPadding(0, pad, 0, pad)
@@ -55,7 +58,7 @@ class MainActivity : Activity() {
         root.addView(status)
         root.addView(Button(this).apply {
             text = "MULAI MEMBACA LAYAR"
-            setOnClickListener { requestScreenCapture() }
+            setOnClickListener { ensureOverlayPermissionThenCapture() }
         }, LinearLayout.LayoutParams(-1, -2))
         root.addView(Button(this).apply {
             text = "HENTIKAN"
@@ -67,6 +70,19 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+    private fun ensureOverlayPermissionThenCapture() {
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            status.text = "Izinkan 'Tampil di atas aplikasi lain', lalu kembali ke sini."
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivityForResult(intent, requestOverlay)
+            return
+        }
+        requestScreenCapture()
+    }
+
     private fun requestScreenCapture() {
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         @Suppress("DEPRECATION")
@@ -76,6 +92,15 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated API retained for broad device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == requestOverlay) {
+            if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)) {
+                status.text = "Izin overlay aktif. Meminta izin screen capture..."
+                requestScreenCapture()
+            } else {
+                status.text = "Izin overlay belum diberikan."
+            }
+            return
+        }
         if (requestCode != requestCapture) return
         if (resultCode == RESULT_OK && data != null) {
             val service = Intent(this, CaptureService::class.java).apply {
@@ -83,7 +108,7 @@ class MainActivity : Activity() {
                 putExtra(CaptureService.EXTRA_RESULT_DATA, data)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(service) else startService(service)
-            status.text = "Status: capture aktif. Pindah ke MLBB untuk uji pembacaan teks."
+            status.text = "Status: capture + overlay aktif. Buka MLBB."
         } else {
             status.text = "Status: izin screen capture tidak diberikan."
         }
