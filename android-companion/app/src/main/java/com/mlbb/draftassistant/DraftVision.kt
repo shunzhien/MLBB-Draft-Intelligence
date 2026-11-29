@@ -1,0 +1,211 @@
+package com.mlbb.draftassistant
+
+import android.graphics.Bitmap
+import kotlin.math.cos
+import kotlin.math.PI
+
+data class HeroSlotMatch(
+    val hero: String,
+    val side: String,
+    val slot: String,
+    val index: Int,
+    val distance: Int
+) {
+    val confidence: String
+        get() = when {
+            distance <= 10 -> "tinggi"
+            distance <= 14 -> "sedang"
+            else -> "rendah"
+        }
+}
+
+data class DraftVisionSnapshot(
+    val bansOwn: List<HeroSlotMatch>,
+    val bansEnemy: List<HeroSlotMatch>,
+    val picksOwn: List<HeroSlotMatch>,
+    val picksEnemy: List<HeroSlotMatch>
+) {
+    fun allEnemyHeroes(): List<String> = (bansEnemy + picksEnemy)
+        .sortedBy { it.distance }.map { it.hero }.distinct()
+
+    fun summary(): String = buildString {
+        appendLine("HASIL VISION (TEMPLATE BETA)")
+        appendLine("Ban tim sendiri: " + labels(bansOwn))
+        appendLine("Ban lawan: " + labels(bansEnemy))
+        appendLine("Pick tim sendiri: " + labels(picksOwn))
+        appendLine("Pick lawan: " + labels(picksEnemy))
+        append("Catatan: hanya kandidat dengan jarak visual <= 18 yang ditampilkan.")
+    }
+
+    private fun labels(matches: List<HeroSlotMatch>): String =
+        if (matches.isEmpty()) "belum teridentifikasi" else matches.joinToString {
+            "${it.hero} [${it.confidence}, d=${it.distance}]"
+        }
+}
+
+/**
+ * Lightweight on-device perceptual-hash matcher.
+ *
+ * The first reference pack is calibrated from the user's supplied Original Server
+ * screenshots. It is intentionally conservative: unknown portraits remain unknown
+ * instead of being guessed as a hero.
+ */
+object DraftVision {
+    private data class Template(val name: String, val hash: Long)
+    private data class Region(
+        val side: String, val slot: String, val index: Int,
+        val x: Float, val y: Float, val width: Float, val height: Float
+    )
+
+    private val templateHex = mapOf(
+        "Aamon" to listOf("a04e0dc85f5af2bc"),
+        "Alice" to listOf("84a30f8d5e76783c"),
+        "Alpha" to listOf("fc235b5e4e7920a4"),
+        "Alucard" to listOf("c038c7e03d775867"),
+        "Argus" to listOf("83785e3f6b68608d"),
+        "Badang" to listOf("9d6964985366eaac", "9373718f6831e585"),
+        "Balmond" to listOf("911e373d6ee2c125"),
+        "Bane" to listOf("8a756a8e3c59d2a6"),
+        "Belerick" to listOf("df082473306e91ef"),
+        "Benedetta" to listOf("96f07a8b2d27c1e4", "96f07a092d27c177"),
+        "Carmilla" to listOf("f03e429c0c7303ff"),
+        "Chou" to listOf("8f443f81d7132d6a"),
+        "Dyrroth" to listOf("d12b0d5e3fe8e0a1"),
+        "Fanny" to listOf("c8b741c68dfc19c3"),
+        "Fredrinn" to listOf("b5416db501dd7a2a"),
+        "Guinevere" to listOf("8647c683c3737b68"),
+        "Gusion" to listOf("837a7ce3742660d9"),
+        "Hayabusa" to listOf("a55a716d54b5954a"),
+        "Hirara" to listOf("95656ca7f49c524a"),
+        "Julian" to listOf("956d53946d82657a", "916b569568d66972"),
+        "Kaja" to listOf("c5843d9f0af4d34a"),
+        "Khaleed" to listOf("83542aecd11b6e6d"),
+        "Lancelot" to listOf("de6e00909b332777"),
+        "Lapu-Lapu" to listOf("af548fad02656a6a"),
+        "Leomord" to listOf("96355ba6496a6d25", "96317a8d4b6a6b25"),
+        "Ling" to listOf("86f044a6739a959f"),
+        "Martis" to listOf("96f375c547241c9a", "94e649cd0d2d9dd2"),
+        "Miya" to listOf("d56253d30e0d4cf3"),
+        "Nolan" to listOf("8ac614f7424f4ba7"),
+        "Silvanna" to listOf("950f40b3913f4d6e", "911c43b7977c4f60"),
+        "Sun" to listOf("922e409d59b387be", "907849f853e6acf8"),
+        "Yi Sun-shin" to listOf("8c76748dda2871b6"),
+        "Yin" to listOf("ad5aa9bcd558416a"),
+        "Yu Zhong" to listOf("d11c63307f80f6a7"),
+        "Zilong" to listOf("875952c77a2cad46")
+    )
+
+    private val templates: List<Template> by lazy {
+        templateHex.flatMap { (name, hashes) ->
+            hashes.map { Template(name, java.lang.Long.parseUnsignedLong(it, 16)) }
+        }
+    }
+
+    private const val MAX_DISTANCE = 18
+    private const val REF_WIDTH = 1536f
+    private const val REF_HEIGHT = 716f
+
+    fun analyze(bitmap: Bitmap, ocrText: String): DraftVisionSnapshot {
+        val lower = ocrText.lowercase()
+        val isDraft = lower.contains("fase ban") ||
+            lower.contains("tim lawan memilih") ||
+            lower.contains("timmu memilih") ||
+            lower.contains("memilih hero")
+        if (!isDraft) return DraftVisionSnapshot(emptyList(), emptyList(), emptyList(), emptyList())
+
+        val banLeftX = listOf(110f, 182f, 254f, 326f, 398f)
+        val banRightX = listOf(1135f, 1207f, 1279f, 1351f, 1423f)
+        val banLeft = banLeftX.mapIndexed { i, x ->
+            Region("TIM", "BAN", i + 1, x, 30f, 48f, 48f)
+        }
+        val banRight = banRightX.mapIndexed { i, x ->
+            Region("LAWAN", "BAN", i + 1, x, 30f, 48f, 48f)
+        }
+
+        val pickY = listOf(132f, 235f, 338f, 441f, 544f)
+        val pickLeft = pickY.mapIndexed { i, y ->
+            Region("TIM", "PICK", i + 1, 190f, y, 100f, 88f)
+        }
+        val pickRight = pickY.mapIndexed { i, y ->
+            Region("LAWAN", "PICK", i + 1, 1400f, y, 100f, 88f)
+        }
+
+        val scanPicks = lower.contains("tim lawan memilih") || lower.contains("timmu memilih") ||
+            lower.contains("memilih hero")
+        return DraftVisionSnapshot(
+            scanRegions(bitmap, banLeft),
+            scanRegions(bitmap, banRight),
+            if (scanPicks) scanRegions(bitmap, pickLeft) else emptyList(),
+            if (scanPicks) scanRegions(bitmap, pickRight) else emptyList()
+        )
+    }
+
+    private fun scanRegions(bitmap: Bitmap, regions: List<Region>): List<HeroSlotMatch> {
+        val found = mutableListOf<HeroSlotMatch>()
+        for (region in regions) {
+            val crop = cropRegion(bitmap, region) ?: continue
+            try {
+                val hash = perceptualHash(crop)
+                val best = templates.minByOrNull { java.lang.Long.bitCount(hash xor it.hash) }
+                if (best != null) {
+                    val distance = java.lang.Long.bitCount(hash xor best.hash)
+                    if (distance <= MAX_DISTANCE) {
+                        found.add(HeroSlotMatch(best.name, region.side, region.slot, region.index, distance))
+                    }
+                }
+            } finally {
+                crop.recycle()
+            }
+        }
+        return found.distinctBy { "${it.side}-${it.slot}-${it.hero}" }
+    }
+
+    private fun cropRegion(bitmap: Bitmap, region: Region): Bitmap? {
+        val sx = bitmap.width / REF_WIDTH
+        val sy = bitmap.height / REF_HEIGHT
+        val left = (region.x * sx - region.width * sx / 2f).toInt().coerceAtLeast(0)
+        val top = (region.y * sy - region.height * sy / 2f).toInt().coerceAtLeast(0)
+        val width = (region.width * sx).toInt().coerceAtLeast(1)
+        val height = (region.height * sy).toInt().coerceAtLeast(1)
+        if (left + width > bitmap.width || top + height > bitmap.height) return null
+        return Bitmap.createBitmap(bitmap, left, top, width, height)
+    }
+
+    private fun perceptualHash(source: Bitmap): Long {
+        val scaled = Bitmap.createScaledBitmap(source, 32, 32, true)
+        val pixels = IntArray(32 * 32)
+        scaled.getPixels(pixels, 0, 32, 0, 0, 32, 32)
+        if (scaled !== source) scaled.recycle()
+
+        val gray = DoubleArray(32 * 32) { i ->
+            val c = pixels[i]
+            val r = (c shr 16) and 0xff
+            val g = (c shr 8) and 0xff
+            val b = c and 0xff
+            0.299 * r + 0.587 * g + 0.114 * b
+        }
+        val cosTable = Array(8) { u ->
+            DoubleArray(32) { x -> cos(((2 * x + 1) * u * PI) / 64.0) }
+        }
+        val coeffs = DoubleArray(64)
+        for (u in 0 until 8) {
+            for (v in 0 until 8) {
+                var sum = 0.0
+                for (y in 0 until 32) {
+                    val cy = cosTable[v][y]
+                    val row = y * 32
+                    for (x in 0 until 32) {
+                        sum += gray[row + x] * cosTable[u][x] * cy
+                    }
+                }
+                coeffs[u * 8 + v] = sum
+            }
+        }
+        val median = coeffs.drop(1).sorted()[31]
+        var hash = 0L
+        for (i in coeffs.indices) {
+            if (coeffs[i] > median) hash = hash or (1L shl i)
+        }
+        return hash
+    }
+}
