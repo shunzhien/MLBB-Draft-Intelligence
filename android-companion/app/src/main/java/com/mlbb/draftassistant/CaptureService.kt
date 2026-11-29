@@ -28,6 +28,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -49,6 +50,7 @@ class CaptureService : Service() {
     private var overlayRoot: LinearLayout? = null
     private var overlayHeader: TextView? = null
     private var overlayBody: TextView? = null
+    private var overlayScroll: ScrollView? = null
     private var overlayParams: WindowManager.LayoutParams? = null
     private var collapsed = false
     private var lastText = ""
@@ -158,8 +160,13 @@ class CaptureService : Service() {
             setLineSpacing(dp(2).toFloat(), 1f)
             setPadding(dp(3), dp(7), dp(3), dp(2))
         }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = true
+            addView(body)
+        }
         panel.addView(headerRow)
-        panel.addView(body)
+        panel.addView(scroll, LinearLayout.LayoutParams(-1, dp(220)))
 
         val overlayType = if (Build.VERSION.SDK_INT >= 26) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -225,6 +232,7 @@ class CaptureService : Service() {
             overlayRoot = panel
             overlayHeader = heading
             overlayBody = body
+            overlayScroll = scroll
             overlayParams = params
             collapsed = false
         } catch (e: Exception) {
@@ -235,11 +243,13 @@ class CaptureService : Service() {
     private fun toggleCollapsed() {
         val panel = overlayRoot ?: return
         val body = overlayBody ?: return
+        val scroll = overlayScroll ?: return
         val header = overlayHeader ?: return
         val params = overlayParams ?: return
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         collapsed = !collapsed
         body.visibility = if (collapsed) View.GONE else View.VISIBLE
+        scroll.visibility = if (collapsed) View.GONE else View.VISIBLE
         header.text = if (collapsed) "MLBB • TAP UNTUK BUKA" else "MLBB DRAFT • ORIGINAL"
         params.width = dp(if (collapsed) 190 else 310)
         try { wm.updateViewLayout(panel, params) } catch (_: Exception) {}
@@ -252,6 +262,7 @@ class CaptureService : Service() {
         overlayRoot = null
         overlayHeader = null
         overlayBody = null
+        overlayScroll = null
         overlayParams = null
         updateNotification("Panel ditutup. Capture tetap berjalan; buka aplikasi untuk menampilkan lagi.")
     }
