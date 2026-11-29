@@ -195,11 +195,18 @@ object DraftVision {
             val crop = cropRegion(bitmap, region) ?: continue
             try {
                 val hash = perceptualHash(crop)
-                val best = candidateTemplates.minByOrNull { java.lang.Long.bitCount(hash xor it.hash) }
-                if (best != null) {
-                    val distance = java.lang.Long.bitCount(hash xor best.hash)
-                    if (distance <= maxDistance) {
-                        found.add(HeroSlotMatch(best.name, region.side, region.slot, region.index, distance))
+                val ranked = candidateTemplates.groupBy { it.name }
+                    .map { (name, refs) ->
+                        name to refs.minOf { java.lang.Long.bitCount(hash xor it.hash) }
+                    }
+                    .sortedBy { it.second }
+                val best = ranked.firstOrNull()
+                val runnerUp = ranked.getOrNull(1)
+                if (best != null && best.second <= maxDistance) {
+                    val margin = runnerUp?.let { it.second - best.second } ?: 64
+                    // Skip visually ambiguous matches rather than inventing a hero identity.
+                    if (margin >= 4) {
+                        found.add(HeroSlotMatch(best.first, region.side, region.slot, region.index, best.second))
                     }
                 }
             } finally {
