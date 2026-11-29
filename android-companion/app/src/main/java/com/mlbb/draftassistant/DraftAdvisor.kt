@@ -122,7 +122,9 @@ object DraftAdvisor {
         "Hirara" to listOf("Hunter Strike", "Sky Piercer", "War Axe")
     )
 
-    fun analyze(raw: String): String {
+    fun analyze(raw: String): String = analyze(raw, DraftVisionSnapshot(emptyList(), emptyList(), emptyList(), emptyList()))
+
+    fun analyze(raw: String, vision: DraftVisionSnapshot): String {
         val text = raw.lowercase()
         val phase = when {
             text.contains("fase ban") || text.contains("ban phase") -> "FASE BAN"
@@ -135,13 +137,23 @@ object DraftAdvisor {
             text.contains("boots") || text.contains("physical attack") || text.contains("magic power") -> "DALAM PERTANDINGAN"
             else -> "LAYAR MLBB TERBACA"
         }
-        val draftOrMatch = phase != "LAYAR MLBB TERBACA" && phase != "PERSIAPAN DRAFT"
-        val detected = if (draftOrMatch) heroes.map { it.name }.distinct().filter { raw.contains(it, ignoreCase = true) } else emptyList()
+        val isDraftPhase = phase == "FASE BAN" || phase == "LAWAN SEDANG PICK" ||
+            phase == "TIM KAMU SEDANG PICK" || phase == "FASE PICK"
+        // Do not mistake names in the central hero gallery for selected picks.
+        // Only visual slot candidates may drive draft counter recommendations.
+        val detected = if (isDraftPhase) {
+            vision.picksEnemy.sortedBy { it.distance }.map { it.hero }.distinct()
+        } else {
+            heroes.map { it.name }.distinct().filter { raw.contains(it, ignoreCase = true) }
+        }
         val out = StringBuilder()
         out.append("ORIGINAL SERVER • PATCH 2.2.23\n")
         out.append("$phase\n")
         out.append("────────────────\n")
-        out.append("PREDIKSI BAN LAWAN • POLA BAN MYTHIC\n")
+        if (isDraftPhase) {
+            out.append(vision.summary()).append("\n\n")
+            out.append("PREDIKSI BAN LAWAN • REFERENSI META\n")
+        }
         if (detected.isNotEmpty()) {
             out.append("HERO YANG TERBACA: ${detected.take(5).joinToString(", ")}\n\n")
             val counterNames = detected.flatMap { counters[it].orEmpty() }.distinct().filter { it !in detected }.take(4)
@@ -150,12 +162,14 @@ object DraftAdvisor {
                 counterNames.forEachIndexed { i, name -> out.append("${i + 1}. $name\n") }
                 out.append("\n")
             }
+        } else if (isDraftPhase) {
+            out.append("Pick lawan belum teridentifikasi dengan cukup yakin. Nama di galeri tengah tidak dianggap sebagai pick.\n\n")
         } else {
-            out.append("Nama hero belum terbaca dari teks layar. Portrait hero belum dikenali otomatis.\n\n")
+            out.append("Nama hero belum terbaca dari teks layar.\n\n")
         }
-        out.append("PRIORITAS BAN • MYTHIC (29 NOV, PATCH 2.2.23):\n")
+        out.append("PRIORITAS BAN • SNAPSHOT REFERENSI MYTHIC (29 NOV 2026):\n")
         banMeta.forEachIndexed { i, item -> out.append("${i + 1}. $item\n") }
-        out.append("\nPICK PRIORITAS PER LANE:\n")
+        out.append("\nSARAN PICK PER LANE (REFERENSI):\n")
         out.append("EXP: Sun / Masha / Argus\n")
         out.append("Jungle: Hirara / Nolan / Saber\n")
         out.append("Mid: Eudora / Valir / Xavier\n")
@@ -184,7 +198,7 @@ object DraftAdvisor {
             items.add("Tunggu komposisi musuh terbaca; pilih defense sesuai sumber damage dan efek lawan.")
         }
         items.take(3).forEach { out.append("• $it\n") }
-        out.append("\nCatatan: statistik ban berasal dari ranked Mythic, bukan jaminan untuk setiap draft. Build adalah core-item referensi dan tetap perlu disesuaikan dengan lawan. OCR teks belum dapat mengenali portrait hero; verifikasi pick/ban sebelum mengikuti saran.")
+        out.append("\nCatatan: pencocokan portrait masih beta dan hanya mencakup hero yang ada di paket template. Kandidat visual bukan identifikasi pasti. Statistik ban adalah snapshot repo, bukan data live. Verifikasi semua saran sebelum mengikuti.")
         return out.toString()
     }
 }
