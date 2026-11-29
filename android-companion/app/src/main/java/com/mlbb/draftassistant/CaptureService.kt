@@ -361,9 +361,13 @@ class CaptureService : Service() {
             val paddedWidth = image.width + rowPadding / pixelStride
             val full = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
             full.copyPixelsFromBuffer(buffer)
-            val cropped = Bitmap.createBitmap(full, 0, 0, image.width, image.height)
-            full.recycle()
-            cropped
+            if (paddedWidth == image.width) {
+                full
+            } else {
+                val cropped = Bitmap.createBitmap(full, 0, 0, image.width, image.height)
+                full.recycle()
+                cropped
+            }
         } catch (_: Exception) {
             null
         }
