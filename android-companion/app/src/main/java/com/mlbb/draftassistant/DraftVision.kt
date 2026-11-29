@@ -207,7 +207,8 @@ object DraftVision {
         val median = coeffs.drop(1).sorted()[31]
         var hash = 0L
         for (i in coeffs.indices) {
-            if (coeffs[i] > median) hash = hash or (1L shl i)
+            hash = hash shl 1
+            if (coeffs[i] > median) hash = hash or 1L
         }
         return hash
     }
