@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -280,10 +281,19 @@ class CaptureService : Service() {
                     }
                     lastOcrAt = now
                     val capturedImage = image
-                    val input = InputImage.fromMediaImage(capturedImage, 0)
+                    val bitmap = imageToBitmap(capturedImage)
+                    capturedImage.close()
+                    image = null
+                    if (bitmap == null) {
+                        setOverlayText("Frame capture terbaca, tetapi bitmap tidak dapat diproses.")
+                        return@setOnImageAvailableListener
+                    }
+                    val input = InputImage.fromBitmap(bitmap, 0)
                     recognizer.process(input)
                         .addOnSuccessListener { result ->
-                            val lines = result.text.lineSequence()
+                            val rawText = result.text
+                            val vision = DraftVision.analyze(bitmap, rawText)
+                            val lines = rawText.lineSequence()
                                 .map { it.trim() }
                                 .filter { it.isNotBlank() }
                                 .filterNot { line ->
@@ -296,7 +306,11 @@ class CaptureService : Service() {
                                     line.contains("PREDIKSI BAN LAWAN", true) ||
                                     line.contains("PICK PRIORITAS PER LANE", true) ||
                                     line.contains("CORE BUILD REFERENSI", true) ||
-                                    line.contains("Nama hero belum", true) ||
+                                    line.contains("HASIL VISION", true) ||
+                                    line.contains("Ban tim sendiri:", true) ||
+                                    line.contains("Ban lawan:", true) ||
+                                    line.contains("Pick tim sendiri:", true) ||
+                                    line.contains("Pick lawan:", true) ||
                                     line.contains("Catatan:", true) ||
                                     line.matches(Regex("^(EXP|Jungle|Mid|Gold|Roam):.*", RegexOption.IGNORE_CASE)) ||
                                     line.matches(Regex("^[1-5]\\.\\s.*"))
@@ -304,21 +318,19 @@ class CaptureService : Service() {
                                 .take(30)
                                 .toList()
                             val text = lines.joinToString(" • ")
-                            if (text.isNotBlank() && text != lastText) {
-                                lastText = text
-                                val advice = DraftAdvisor.analyze(text)
+                            val fingerprint = text + "|" + vision.summary()
+                            if (fingerprint != lastText) {
+                                lastText = fingerprint
+                                val advice = DraftAdvisor.analyze(text, vision)
                                 setOverlayText(advice)
                                 val phase = advice.lineSequence().firstOrNull().orEmpty()
-                                updateNotification("$phase • OCR aktif")
-                            } else if (text.isBlank() && lastText.isBlank()) {
-                                setOverlayText("OCR aktif, menunggu teks game yang terbaca.\nJika draft hanya menampilkan portrait hero, versi ini belum bisa mengenali gambarnya.")
+                                updateNotification("$phase • OCR + Vision lokal")
                             }
                         }
                         .addOnFailureListener {
                             setOverlayText("OCR aktif, tetapi frame ini belum terbaca. Coba pastikan MLBB tidak sedang menampilkan transisi.")
                         }
-                        .addOnCompleteListener { capturedImage.close() }
-                    image = null
+                        .addOnCompleteListener { bitmap.recycle() }
                 }
             } catch (_: Exception) {
                 image?.close()
@@ -337,6 +349,24 @@ class CaptureService : Service() {
         )
         setOverlayText("Screen capture aktif.\nPanel bisa digeser dari judul, diminimalkan dengan —, atau ditutup dengan ×.")
         updateNotification("Screen capture + panel overlay aktif. Buka MLBB.")
+    }
+
+    private fun imageToBitmap(image: Image): Bitmap? {
+        return try {
+            val plane = image.planes[0]
+            val buffer = plane.buffer
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+            val rowPadding = rowStride - pixelStride * image.width
+            val paddedWidth = image.width + rowPadding / pixelStride
+            val full = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
+            full.copyPixelsFromBuffer(buffer)
+            val cropped = Bitmap.createBitmap(full, 0, 0, image.width, image.height)
+            full.recycle()
+            cropped
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun createChannel() {
