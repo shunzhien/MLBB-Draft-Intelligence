@@ -1,31 +1,37 @@
 # MLBB Draft Intelligence
 
-Android companion and PWA prototype for Mobile Legends: Bang Bang. The project is scoped to **Original Server**.
+Android companion and PWA prototype for Mobile Legends: Bang Bang. Scope: **Original Server only**. The current built-in reference snapshot is patch 2.2.23, using published all-rank ban-rate data dated 29 November 2026.
 
-## Repository contents
+## Android Companion
 
-- `android-companion/`: Android app that requests Android MediaProjection consent and runs local on-device OCR with Google ML Kit.
-- `pwa/`: mobile-friendly draft-board prototype with a small illustrative hero ruleset.
-- `.github/workflows/android-apk.yml`: GitHub Actions workflow to compile a debug APK and upload it as an artifact.
+- Requests explicit Android MediaProjection consent each session.
+- Uses on-device Google ML Kit text recognition; screen frames are processed locally by this prototype.
+- Shows a floating panel above MLBB.
+- Drag the panel by its title.
+- Tap **—** to collapse/expand it.
+- Tap **×** to hide the panel while capture continues.
+- Reopen a hidden panel by returning to the companion and tapping **TAMPILKAN PANEL LAGI**.
+- Stop the capture session from the companion app.
 
-## Build the APK
+## Draft helper status
+
+The Android panel currently:
+- Detects some draft/match phases from visible text.
+- Lists a small set of ban-priority suggestions from a dated all-rank snapshot (not Mythic-only statistics).
+- Shows heuristic counter and situational item ideas when hero names are present as readable text.
+
+Important limitations:
+- It does **not yet recognize hero portraits**. Many MLBB draft slots show only portraits, so OCR alone cannot identify those picks.
+- It does not yet infer draft order, predict individual opponents, or read the live in-game scoreboard/item inventory reliably.
+- Counter and item suggestions are heuristic prompts, not verified win-rate guarantees. Verify them against the actual match and current patch.
+- The ban snapshot is all-rank data; it must not be represented as Mythic 10-ban-specific statistics.
+- The PWA remains a manual draft board with an illustrative subset of heroes.
+
+## Build APK
 
 1. Open the repository's **Actions** tab.
 2. Select **Build Android Companion APK**.
 3. Open a successful run and download the `mlbb-draft-companion-debug` artifact.
-4. Extract the ZIP on your Android phone and install `app-debug.apk`.
+4. Extract the ZIP and install `app-debug.apk` on Android.
 
-The workflow also runs when Android source files change on `main`.
-
-## Android capture behavior
-
-The app asks the user to approve Android screen capture for each session. A foreground notification remains visible while capture is active. OCR runs locally on the device; captured frames are not uploaded by this prototype. Stop capture from the app or Android's active screen-sharing controls.
-
-## Current MVP limitations
-
-- OCR currently extracts visible text and shows a short sample in the ongoing notification. It does **not yet reliably identify hero portraits or distinguish pick slots from ban slots**.
-- The PWA includes a small example roster and heuristic draft suggestions. Its scores are illustrative rules, not validated win rates, live meta statistics, or guaranteed counters.
-- Full hero roster, current item catalog, lane/role data, draft-order logic, enemy-pick prediction, and item/emblem/spell recommendations still need to be researched, implemented, and tested against the current Original Server patch.
-- No floating overlay over MLBB is included yet.
-
-This repository is an early prototype, not a finished competitive draft assistant.
+The workflow runs when Android source files change on `main`.
