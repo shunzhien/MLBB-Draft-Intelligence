@@ -75,7 +75,7 @@ object DraftSessionTracker {
 
     private fun mergeVision(matches: List<HeroSlotMatch>, target: LinkedHashMap<Int, String>) {
         matches.sortedBy { it.distance }.forEach { match ->
-            if (match.index in 1..5 && match.hero.isNotBlank() && match.distance <= 22) {
+            if (match.index in 1..5 && match.hero.isNotBlank() && match.distance <= 24) {
                 target.putIfAbsent(match.index, match.hero)
             }
         }
@@ -110,7 +110,8 @@ object DraftSessionTracker {
             // The selected hero name is rendered over the central hero preview.
             // Ignore player names, lane labels, the hero gallery, and the overlay edges.
             if (x < screenWidth * 0.30f || x > screenWidth * 0.72f) continue
-            if (y < screenHeight * 0.35f || y > screenHeight * 0.82f) continue
+            if (y < screenHeight * 0.40f || y > screenHeight * 0.82f) continue
+            if (bounds.height() < screenHeight * 0.025f) continue
             val normalized = rawLine.lowercase(Locale.ROOT)
                 .replace(Regex("[^a-z0-9 ]"), " ")
                 .replace(Regex("\\s+"), " ")
