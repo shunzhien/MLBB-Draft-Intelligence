@@ -1,6 +1,8 @@
 package com.mlbb.draftassistant
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Rect
 import kotlin.math.cos
 import kotlin.math.PI
@@ -114,17 +116,19 @@ object DraftVision {
         "Zilong" to listOf("875952c77a2cad46")
     )
 
+    @Volatile private var assetTemplatesCache: List<Template>? = null
+
     private val templates: List<Template> by lazy {
         templateHex.flatMap { (name, hashes) ->
             hashes.map { Template(name, java.lang.Long.parseUnsignedLong(it, 16)) }
         }
     }
 
-    private const val MAX_DISTANCE = 18
+    private const val MAX_DISTANCE = 24
     private const val REF_WIDTH = 1536f
     private const val REF_HEIGHT = 716f
 
-    fun analyze(bitmap: Bitmap, ocrText: String, textLines: List<Pair<String, Rect>> = emptyList()): DraftVisionSnapshot {
+    fun analyze(context: Context, bitmap: Bitmap, ocrText: String, textLines: List<Pair<String, Rect>> = emptyList()): DraftVisionSnapshot {
         val lower = ocrText.lowercase()
         val isDraft = lower.contains("fase ban") ||
             lower.contains("tim lawan memilih") ||
@@ -135,31 +139,53 @@ object DraftVision {
         val banLeftX = listOf(110f, 182f, 254f, 326f, 398f)
         val banRightX = listOf(1135f, 1207f, 1279f, 1351f, 1423f)
         val banLeft = banLeftX.mapIndexed { i, x ->
-            Region("TIM", "BAN", i + 1, x, 30f, 48f, 48f)
+            Region("TIM", "BAN", i + 1, x, 30f, 58f, 58f)
         }
         val banRight = banRightX.mapIndexed { i, x ->
-            Region("LAWAN", "BAN", i + 1, x, 30f, 48f, 48f)
+            Region("LAWAN", "BAN", i + 1, x, 30f, 58f, 58f)
         }
 
-        val pickY = listOf(132f, 235f, 338f, 441f, 544f)
-        val pickLeft = pickY.mapIndexed { i, y ->
-            Region("TIM", "PICK", i + 1, 190f, y, 100f, 88f)
+        // The selected-hero portraits are in the far-left team roster and far-right
+        // opponent roster. The old x=190/x=1400 crops missed the avatar centers.
+        val ownPickY = listOf(111f, 218f, 324f, 430f, 536f)
+        val enemyPickY = listOf(145f, 250f, 355f, 460f, 565f)
+        val pickLeft = ownPickY.mapIndexed { i, y ->
+            Region("TIM", "PICK", i + 1, 132f, y, 78f, 78f)
         }
-        val pickRight = pickY.mapIndexed { i, y ->
-            Region("LAWAN", "PICK", i + 1, 1400f, y, 100f, 88f)
+        val pickRight = enemyPickY.mapIndexed { i, y ->
+            Region("LAWAN", "PICK", i + 1, 1465f, y, 118f, 108f)
         }
 
         val scanPicks = lower.contains("tim lawan memilih") || lower.contains("timmu memilih") ||
             lower.contains("memilih hero")
         // OCR labels below the central hero gallery let us build temporary portrait
         // templates for the heroes actually visible in this draft, not just the seed pack.
-        val activeTemplates = templates + buildGalleryTemplates(bitmap, textLines)
+        val activeTemplates = loadAssetTemplates(context) + templates + buildGalleryTemplates(bitmap, textLines)
         return DraftVisionSnapshot(
-            scanRegions(bitmap, banLeft, activeTemplates, 20),
-            scanRegions(bitmap, banRight, activeTemplates, 20),
-            if (scanPicks) scanRegions(bitmap, pickLeft, activeTemplates, 16) else emptyList(),
-            if (scanPicks) scanRegions(bitmap, pickRight, activeTemplates, 16) else emptyList()
+            scanRegions(bitmap, banLeft, activeTemplates, 24),
+            scanRegions(bitmap, banRight, activeTemplates, 24),
+            if (scanPicks) scanRegions(bitmap, pickLeft, activeTemplates, 23) else emptyList(),
+            if (scanPicks) scanRegions(bitmap, pickRight, activeTemplates, 23) else emptyList()
         )
+    }
+
+    private fun loadAssetTemplates(context: Context): List<Template> {
+        assetTemplatesCache?.let { return it }
+        synchronized(this) {
+            assetTemplatesCache?.let { return it }
+            val loaded = DraftAdvisor.heroNames.mapNotNull { hero ->
+                val id = HeroIconAssets.heroDrawable(context, hero)
+                if (id == 0) return@mapNotNull null
+                val icon = BitmapFactory.decodeResource(context.resources, id) ?: return@mapNotNull null
+                try {
+                    Template(hero, perceptualHash(icon))
+                } finally {
+                    icon.recycle()
+                }
+            }
+            assetTemplatesCache = loaded
+            return loaded
+        }
     }
 
     private fun buildGalleryTemplates(bitmap: Bitmap, textLines: List<Pair<String, Rect>>): List<Template> {
@@ -205,7 +231,7 @@ object DraftVision {
                 if (best != null && best.second <= maxDistance) {
                     val margin = runnerUp?.let { it.second - best.second } ?: 64
                     // Skip visually ambiguous matches rather than inventing a hero identity.
-                    if (margin >= 4) {
+                    if (margin >= 3) {
                         found.add(HeroSlotMatch(best.first, region.side, region.slot, region.index, best.second))
                     }
                 }
