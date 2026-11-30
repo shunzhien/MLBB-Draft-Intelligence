@@ -122,7 +122,8 @@ object DraftSessionTracker {
         val seenSlots = matches.filter { it.index in 1..5 && it.distance <= maxDistance && it.margin >= 5 }
             .map { it.index }.toSet()
         pendingMatches.keys.filter { key ->
-            key.startsWith(prefix) && key.removePrefix(prefix).toIntOrNull() !in seenSlots
+            val slot = key.removePrefix(prefix).toIntOrNull()
+            key.startsWith(prefix) && (slot == null || slot !in seenSlots)
         }.forEach { pendingMatches.remove(it) }
 
         matches.sortedBy { it.distance }.forEach { match ->
