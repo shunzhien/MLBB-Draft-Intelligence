@@ -55,7 +55,7 @@ data class DraftVisionSnapshot(
  * instead of being guessed as a hero.
  */
 object DraftVision {
-    private data class Template(val name: String, val hash: Long)
+    private data class Template(val name: String, val hashes: List<Long>)
     private data class Region(
         val side: String, val slot: String, val index: Int,
         val x: Float, val y: Float, val width: Float, val height: Float
@@ -120,7 +120,7 @@ object DraftVision {
 
     private val templates: List<Template> by lazy {
         templateHex.flatMap { (name, hashes) ->
-            hashes.map { Template(name, java.lang.Long.parseUnsignedLong(it, 16)) }
+            hashes.map { Template(name, listOf(java.lang.Long.parseUnsignedLong(it, 16))) }
         }
     }
 
@@ -178,7 +178,7 @@ object DraftVision {
                 if (id == 0) return@mapNotNull null
                 val icon = BitmapFactory.decodeResource(context.resources, id) ?: return@mapNotNull null
                 try {
-                    Template(hero, perceptualHash(icon))
+                    Template(hero, perceptualHashes(icon))
                 } finally {
                     icon.recycle()
                 }
@@ -202,7 +202,7 @@ object DraftVision {
             val region = Region("GALLERY", "TEMPLATE", result.size + 1, centerX, centerY, 72f, 72f)
             val crop = cropRegion(bitmap, region) ?: continue
             try {
-                result.add(Template(heroName, perceptualHash(crop)))
+                result.add(Template(heroName, perceptualHashes(crop)))
             } finally {
                 crop.recycle()
             }
@@ -220,10 +220,15 @@ object DraftVision {
         for (region in regions) {
             val crop = cropRegion(bitmap, region) ?: continue
             try {
-                val hash = perceptualHash(crop)
+                val sourceHashes = perceptualHashes(crop)
                 val ranked = candidateTemplates.groupBy { it.name }
                     .map { (name, refs) ->
-                        name to refs.minOf { java.lang.Long.bitCount(hash xor it.hash) }
+                        val distance = sourceHashes.minOf { sourceHash ->
+                            refs.minOf { template ->
+                                template.hashes.minOf { java.lang.Long.bitCount(sourceHash xor it) }
+                            }
+                        }
+                        name to distance
                     }
                     .sortedBy { it.second }
                 val best = ranked.firstOrNull()
@@ -251,6 +256,21 @@ object DraftVision {
         val height = (region.height * sy).toInt().coerceAtLeast(1)
         if (left + width > bitmap.width || top + height > bitmap.height) return null
         return Bitmap.createBitmap(bitmap, left, top, width, height)
+    }
+
+    private fun perceptualHashes(source: Bitmap): List<Long> {
+        val hashes = mutableListOf(perceptualHash(source))
+        val side = minOf(source.width, source.height)
+        val innerSide = (side * 0.82f).toInt().coerceAtLeast(8)
+        val left = (source.width - innerSide) / 2
+        val top = (source.height - innerSide) / 2
+        val center = Bitmap.createBitmap(source, left, top, innerSide, innerSide)
+        try {
+            hashes.add(perceptualHash(center))
+        } finally {
+            center.recycle()
+        }
+        return hashes
     }
 
     private fun perceptualHash(source: Bitmap): Long {
