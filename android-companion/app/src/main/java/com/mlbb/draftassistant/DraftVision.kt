@@ -39,7 +39,7 @@ data class DraftVisionSnapshot(
         appendLine("Ban lawan: " + labels(bansEnemy))
         appendLine("Pick tim sendiri: " + labels(picksOwn))
         appendLine("Pick lawan: " + labels(picksEnemy))
-        append("Catatan: hanya kandidat dengan jarak visual <= 18 yang ditampilkan.")
+        append("Catatan: kandidat ban memakai ambang visual <= 22; pick <= 18, lalu diverifikasi lintas-frame.")
     }
 
     private fun labels(matches: List<HeroSlotMatch>): String =
@@ -132,29 +132,29 @@ object DraftVision {
 
     fun analyze(context: Context, bitmap: Bitmap, ocrText: String, textLines: List<Pair<String, Rect>> = emptyList()): DraftVisionSnapshot {
         val lower = ocrText.lowercase()
-        val isDraft = lower.contains("fase ban") ||
+        val isDraft = lower.contains("fase ban") || lower.contains("ban pertama") || lower.contains("ban kedua") ||
             lower.contains("tim lawan memilih") ||
             lower.contains("timmu memilih") ||
             lower.contains("memilih hero")
         if (!isDraft) return DraftVisionSnapshot(emptyList(), emptyList(), emptyList(), emptyList())
 
-        val banLeftX = listOf(91f, 181f, 253f, 340f, 431f)
-        val banRightX = listOf(1135f, 1210f, 1281f, 1353f, 1427f)
+        val banLeftX = listOf(112f, 181f, 253f, 324f, 395f)
+        val banRightX = listOf(1137f, 1209f, 1281f, 1352f, 1424f)
         val banLeft = banLeftX.mapIndexed { i, x ->
-            Region("TIM", "BAN", i + 1, x, 30f, 52f, 52f)
+            Region("TIM", "BAN", i + 1, x, 29f, 48f, 48f)
         }
         val banRight = banRightX.mapIndexed { i, x ->
-            Region("LAWAN", "BAN", i + 1, x, 30f, 52f, 52f)
+            Region("LAWAN", "BAN", i + 1, x, 29f, 48f, 48f)
         }
 
         // The selected-hero portraits are in the far-left team roster and far-right
         // opponent roster. The old x=190/x=1400 crops missed the avatar centers.
-        val pickY = listOf(124f, 230f, 337f, 444f, 551f)
+        val pickY = listOf(128f, 232f, 338f, 445f, 552f)
         val pickLeft = pickY.mapIndexed { i, y ->
-            Region("TIM", "PICK", i + 1, 122f, y, 78f, 82f)
+            Region("TIM", "PICK", i + 1, 132f, y, 78f, 82f)
         }
         val pickRight = pickY.mapIndexed { i, y ->
-            Region("LAWAN", "PICK", i + 1, 1444f, y, 92f, 92f)
+            Region("LAWAN", "PICK", i + 1, 1402f, y, 82f, 82f)
         }
 
         val scanPicks = lower.contains("tim lawan memilih") || lower.contains("timmu memilih") ||
@@ -163,8 +163,8 @@ object DraftVision {
         // templates for the heroes actually visible in this draft, not just the seed pack.
         val activeTemplates = loadAssetTemplates(context) + templates + buildGalleryTemplates(bitmap, textLines)
         return DraftVisionSnapshot(
-            scanRegions(bitmap, banLeft, activeTemplates, 18),
-            scanRegions(bitmap, banRight, activeTemplates, 18),
+            scanRegions(bitmap, banLeft, activeTemplates, 22),
+            scanRegions(bitmap, banRight, activeTemplates, 22),
             if (scanPicks) scanRegions(bitmap, pickLeft, activeTemplates, 18) else emptyList(),
             if (scanPicks) scanRegions(bitmap, pickRight, activeTemplates, 18) else emptyList()
         )
@@ -286,6 +286,11 @@ object DraftVision {
         val center = Bitmap.createBitmap(source, left, top, innerSide, innerSide)
         try {
             hashes.add(perceptualHash(center))
+            val tightSide = (side * 0.68f).toInt().coerceAtLeast(8)
+            val tightLeft = (source.width - tightSide) / 2
+            val tightTop = (source.height - tightSide) / 2
+            val tight = Bitmap.createBitmap(source, tightLeft, tightTop, tightSide, tightSide)
+            try { hashes.add(perceptualHash(tight)) } finally { tight.recycle() }
         } finally {
             center.recycle()
         }
