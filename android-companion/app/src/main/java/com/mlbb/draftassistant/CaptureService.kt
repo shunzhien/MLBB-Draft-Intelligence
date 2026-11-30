@@ -62,6 +62,7 @@ class CaptureService : Service() {
     private var collapsed = false
     private var lastText = ""
     private var lastOcrAt = 0L
+    @Volatile private var analysisInFlight = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
@@ -309,7 +310,8 @@ class CaptureService : Service() {
         mainHandler.post {
             val body = overlayBody ?: return@post
             val cards = overlayCards ?: return@post
-            body.text = "${advice.phase} • ${advice.status}"
+            val order = advice.firstPickSide?.let { " • ${if (it == "TIM") "KITA" else "LAWAN"} PICK PERTAMA" }.orEmpty()
+            body.text = "${advice.phase} • ${advice.status}$order"
             cards.removeAllViews()
             when (advice.phase) {
                 "FASE BAN" -> {
@@ -467,7 +469,7 @@ class CaptureService : Service() {
                 image = imageReader.acquireLatestImage()
                 if (image != null) {
                     val now = System.currentTimeMillis()
-                    if (now - lastOcrAt < 1200L) {
+                    if (analysisInFlight || now - lastOcrAt < 450L) {
                         image.close()
                         image = null
                         return@setOnImageAvailableListener
@@ -483,6 +485,7 @@ class CaptureService : Service() {
                     }
                     maskOverlayRegion(bitmap)
                     val input = InputImage.fromBitmap(bitmap, 0)
+                    analysisInFlight = true
                     recognizer.process(input)
                         .addOnSuccessListener(analysisExecutor) { result ->
                             try {
@@ -508,15 +511,18 @@ class CaptureService : Service() {
                                 setOverlayText("Analisis frame gagal: ${e.javaClass.simpleName}")
                             } finally {
                                 if (!bitmap.isRecycled) bitmap.recycle()
+                                analysisInFlight = false
                             }
                         }
                         .addOnFailureListener {
                             setOverlayText("OCR aktif, tetapi frame ini belum terbaca. Coba pastikan MLBB tidak sedang menampilkan transisi.")
                             if (!bitmap.isRecycled) bitmap.recycle()
+                            analysisInFlight = false
                         }
                 }
             } catch (_: Exception) {
                 image?.close()
+                analysisInFlight = false
             }
         }, mainHandler)
 
