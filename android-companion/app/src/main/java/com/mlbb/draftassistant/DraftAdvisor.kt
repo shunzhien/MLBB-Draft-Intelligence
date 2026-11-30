@@ -151,7 +151,7 @@ object DraftAdvisor {
         return when {
             text.contains("fase ban") || text.contains("ban phase") -> "FASE BAN"
             text.contains("tim lawan memilih") || text.contains("opponent is picking") -> "LAWAN SEDANG PICK"
-            text.contains("timmu memilih") || text.contains("your team is picking") -> "TIM KAMU SEDANG PICK"
+            text.contains("timmu memilih") || text.contains("tim kamu memilih") || text.contains("your team is picking") -> "TIM KAMU SEDANG PICK"
             text.contains("memilih hero") || text.contains("pick hero") -> "FASE PICK"
             text.contains("lane saat ini") -> "PERSIAPAN DRAFT"
             text.contains("defeat") || text.contains("victory") -> "HASIL PERTANDINGAN"
