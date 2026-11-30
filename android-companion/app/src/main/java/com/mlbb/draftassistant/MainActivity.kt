@@ -44,7 +44,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         })
         root.addView(TextView(this).apply {
-            text = "ORIGINAL SERVER ONLY\n\nVersi uji 0.4.0: screen capture + panel overlay + OCR dan pencocokan portrait lokal (beta). Panel akan tampil di atas MLBB setelah semua izin diberikan."
+            text = "ORIGINAL SERVER ONLY\n\nVersi uji 0.5.0: roster draft persisten, deteksi portrait lebih luas, rekomendasi counter dan panel ikon hero/item. Panel ringkas bisa digeser, diminimalkan, dan ditutup."
             textSize = 15f
             gravity = Gravity.CENTER
             setPadding(0, pad, 0, pad)
