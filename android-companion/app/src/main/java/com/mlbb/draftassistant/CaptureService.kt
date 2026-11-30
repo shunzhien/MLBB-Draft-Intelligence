@@ -34,6 +34,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -61,6 +63,7 @@ class CaptureService : Service() {
     private var lastText = ""
     private var lastOcrAt = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -481,7 +484,7 @@ class CaptureService : Service() {
                     maskOverlayRegion(bitmap)
                     val input = InputImage.fromBitmap(bitmap, 0)
                     recognizer.process(input)
-                        .addOnSuccessListener { result ->
+                        .addOnSuccessListener(analysisExecutor) { result ->
                             val rawText = result.text
                             val textLines = result.textBlocks.flatMap { block ->
                                 block.lines.mapNotNull { line ->
@@ -573,6 +576,7 @@ class CaptureService : Service() {
         reader?.close()
         projection?.stop()
         recognizer.close()
+        analysisExecutor.shutdownNow()
         super.onDestroy()
     }
 }
