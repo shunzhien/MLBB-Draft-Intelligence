@@ -8,7 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
@@ -27,6 +29,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -51,6 +55,7 @@ class CaptureService : Service() {
     private var overlayHeader: TextView? = null
     private var overlayBody: TextView? = null
     private var overlayScroll: ScrollView? = null
+    private var overlayCards: LinearLayout? = null
     private var overlayParams: WindowManager.LayoutParams? = null
     private var collapsed = false
     private var lastText = ""
@@ -129,8 +134,8 @@ class CaptureService : Service() {
         val heading = TextView(this).apply {
             text = "MLBB DRAFT • ORIGINAL"
             setTextColor(Color.rgb(135, 194, 255))
-            textSize = 11f
-            setPadding(dp(3), dp(7), dp(5), dp(7))
+            textSize = 10f
+            setPadding(dp(3), dp(6), dp(4), dp(6))
             isSingleLine = true
         }
         val spacer = View(this)
@@ -156,17 +161,27 @@ class CaptureService : Service() {
         val body = TextView(this).apply {
             text = "Screen capture aktif.\nMenunggu frame MLBB..."
             setTextColor(Color.WHITE)
-            textSize = 11.5f
-            setLineSpacing(dp(2).toFloat(), 1f)
-            setPadding(dp(3), dp(7), dp(3), dp(2))
+            textSize = 9.5f
+            maxLines = 2
+            setLineSpacing(dp(1).toFloat(), 1f)
+            setPadding(dp(3), dp(4), dp(3), dp(4))
+        }
+        val cards = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(2), 0, dp(2))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(body)
+            addView(cards)
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
-            isVerticalScrollBarEnabled = true
-            addView(body)
+            isVerticalScrollBarEnabled = false
+            addView(content)
         }
         panel.addView(headerRow)
-        panel.addView(scroll, LinearLayout.LayoutParams(-1, dp(220)))
+        panel.addView(scroll, LinearLayout.LayoutParams(-1, dp(178)))
 
         val overlayType = if (Build.VERSION.SDK_INT >= 26) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -175,7 +190,7 @@ class CaptureService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
         val params = WindowManager.LayoutParams(
-            dp(310),
+            dp(205),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -233,6 +248,7 @@ class CaptureService : Service() {
             overlayHeader = heading
             overlayBody = body
             overlayScroll = scroll
+            overlayCards = cards
             overlayParams = params
             collapsed = false
         } catch (e: Exception) {
@@ -251,7 +267,7 @@ class CaptureService : Service() {
         body.visibility = if (collapsed) View.GONE else View.VISIBLE
         scroll.visibility = if (collapsed) View.GONE else View.VISIBLE
         header.text = if (collapsed) "MLBB • TAP UNTUK BUKA" else "MLBB DRAFT • ORIGINAL"
-        params.width = dp(if (collapsed) 190 else 310)
+        params.width = dp(if (collapsed) 132 else 205)
         try { wm.updateViewLayout(panel, params) } catch (_: Exception) {}
     }
 
@@ -263,8 +279,103 @@ class CaptureService : Service() {
         overlayHeader = null
         overlayBody = null
         overlayScroll = null
+        overlayCards = null
         overlayParams = null
         updateNotification("Panel ditutup. Capture tetap berjalan; buka aplikasi untuk menampilkan lagi.")
+    }
+
+    private fun maskOverlayRegion(bitmap: Bitmap) {
+        val panel = overlayRoot ?: return
+        try {
+            val location = IntArray(2)
+            panel.getLocationOnScreen(location)
+            val left = location[0].coerceAtLeast(0)
+            val top = location[1].coerceAtLeast(0)
+            val right = (left + panel.width).coerceAtMost(bitmap.width)
+            val bottom = (top + panel.height).coerceAtMost(bitmap.height)
+            if (right > left && bottom > top) {
+                val canvas = Canvas(bitmap)
+                val paint = Paint().apply { color = Color.BLACK }
+                canvas.drawRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat(), paint)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun renderDraftAdvice(advice: DraftAdvice) {
+        mainHandler.post {
+            val body = overlayBody ?: return@post
+            val cards = overlayCards ?: return@post
+            body.text = "${advice.phase} • ${advice.status}"
+            cards.removeAllViews()
+            addIconRow(cards, "BAN • TIM", advice.ownBans, false)
+            addIconRow(cards, "BAN • LAWAN", advice.enemyBans, false)
+            addIconRow(cards, "PICK • TIM", advice.ownPicks, false)
+            addIconRow(cards, "PICK • LAWAN", advice.enemyPicks, false)
+            addIconRow(cards, "COUNTER", advice.counterPicks, false)
+            addIconRow(cards, "SARAN PICK", advice.nextPicks, false)
+            addIconRow(cards, "SARAN BAN", advice.recommendedBans, false)
+            addIconRow(cards, "ITEM", advice.itemSuggestions, true)
+        }
+    }
+
+    private fun addIconRow(parent: LinearLayout, title: String, names: List<String>, isItem: Boolean) {
+        val heading = TextView(this).apply {
+            text = title
+            textSize = 8.5f
+            setTextColor(Color.rgb(128, 190, 255))
+            setPadding(dp(2), dp(4), dp(2), dp(2))
+        }
+        parent.addView(heading)
+        val horizontal = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+        }
+        val strip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        if (names.isEmpty()) {
+            strip.addView(TextView(this).apply {
+                text = if (title == "COUNTER" || title == "PICK • LAWAN") "Menunggu deteksi"
+                    else if (title == "ITEM") "Muncul saat komposisi terbaca" else "—"
+                textSize = 8.5f
+                setTextColor(Color.LTGRAY)
+                setPadding(dp(3), dp(2), dp(3), dp(3))
+            })
+        } else {
+            names.take(5).forEach { name ->
+                val chip = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(2), dp(1), dp(2), dp(2))
+                }
+                val icon = ImageView(this)
+                val resourceId = if (isItem) HeroIconAssets.itemDrawable(this, name)
+                    else HeroIconAssets.heroDrawable(this, name)
+                if (resourceId != 0) {
+                    icon.setImageResource(resourceId)
+                    icon.scaleType = ImageView.ScaleType.CENTER_CROP
+                } else {
+                    icon.background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.rgb(35, 75, 115))
+                        setStroke(dp(1), Color.rgb(95, 165, 235))
+                    }
+                }
+                chip.addView(icon, LinearLayout.LayoutParams(dp(34), dp(34)))
+                chip.addView(TextView(this).apply {
+                    text = if (name.length > 10) name.take(9) + "…" else name
+                    textSize = 7.5f
+                    maxLines = 1
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(dp(44), -2))
+                strip.addView(chip, LinearLayout.LayoutParams(dp(46), -2))
+            }
+        }
+        horizontal.addView(strip)
+        parent.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun setOverlayText(text: String) {
@@ -302,45 +413,24 @@ class CaptureService : Service() {
                     val input = InputImage.fromBitmap(bitmap, 0)
                     recognizer.process(input)
                         .addOnSuccessListener { result ->
+                            maskOverlayRegion(bitmap)
                             val rawText = result.text
                             val textLines = result.textBlocks.flatMap { block ->
                                 block.lines.mapNotNull { line ->
                                     line.boundingBox?.let { bounds -> line.text to android.graphics.Rect(bounds) }
                                 }
                             }
-                            val vision = DraftVision.analyze(bitmap, rawText, textLines)
-                            val lines = rawText.lineSequence()
-                                .map { it.trim() }
-                                .filter { it.isNotBlank() }
-                                .filterNot { line ->
-                                    line.contains("MLBB DRAFT", true) ||
-                                    line.contains("ORIGINAL SERVER", true) ||
-                                    line.contains("PRIORITAS BAN", true) ||
-                                    line.contains("SARAN ITEM", true) ||
-                                    line.contains("HERO YANG TERBACA", true) ||
-                                    line.contains("OPSIONAL COUNTER", true) ||
-                                    line.contains("PREDIKSI BAN LAWAN", true) ||
-                                    line.contains("PICK PRIORITAS PER LANE", true) ||
-                                    line.contains("CORE BUILD REFERENSI", true) ||
-                                    line.contains("HASIL VISION", true) ||
-                                    line.contains("Ban tim sendiri:", true) ||
-                                    line.contains("Ban lawan:", true) ||
-                                    line.contains("Pick tim sendiri:", true) ||
-                                    line.contains("Pick lawan:", true) ||
-                                    line.contains("Catatan:", true) ||
-                                    line.matches(Regex("^(EXP|Jungle|Mid|Gold|Roam):.*", RegexOption.IGNORE_CASE)) ||
-                                    line.matches(Regex("^[1-5]\\.\\s.*"))
-                                }
-                                .take(30)
-                                .toList()
-                            val text = lines.joinToString(" • ")
-                            val fingerprint = text + "|" + vision.summary()
+                            val phase = DraftAdvisor.detectPhase(rawText)
+                            val vision = DraftVision.analyze(applicationContext, bitmap, rawText, textLines)
+                            val roster = DraftSessionTracker.update(
+                                rawText, phase, vision, textLines, bitmap.width, bitmap.height, DraftAdvisor.heroNames
+                            )
+                            val advice = DraftAdvisor.buildAdvice(phase, roster)
+                            val fingerprint = rawText + "|" + roster.fingerprint() + "|" + phase
                             if (fingerprint != lastText) {
                                 lastText = fingerprint
-                                val advice = DraftAdvisor.analyze(text, vision)
-                                setOverlayText(advice)
-                                val phase = advice.lineSequence().firstOrNull().orEmpty()
-                                updateNotification("$phase • OCR + Vision lokal")
+                                renderDraftAdvice(advice)
+                                updateNotification("$phase • roster ${roster.picksOwn.size + roster.picksEnemy.size}/10")
                             }
                         }
                         .addOnFailureListener {
