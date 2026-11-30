@@ -485,29 +485,35 @@ class CaptureService : Service() {
                     val input = InputImage.fromBitmap(bitmap, 0)
                     recognizer.process(input)
                         .addOnSuccessListener(analysisExecutor) { result ->
-                            val rawText = result.text
-                            val textLines = result.textBlocks.flatMap { block ->
-                                block.lines.mapNotNull { line ->
-                                    line.boundingBox?.let { bounds -> line.text to android.graphics.Rect(bounds) }
+                            try {
+                                val rawText = result.text
+                                val textLines = result.textBlocks.flatMap { block ->
+                                    block.lines.mapNotNull { line ->
+                                        line.boundingBox?.let { bounds -> line.text to android.graphics.Rect(bounds) }
+                                    }
                                 }
-                            }
-                            val phase = DraftAdvisor.detectPhase(rawText)
-                            val vision = DraftVision.analyze(applicationContext, bitmap, rawText, textLines)
-                            val roster = DraftSessionTracker.update(
-                                rawText, phase, vision, textLines, bitmap.width, bitmap.height, DraftAdvisor.heroNames
-                            )
-                            val advice = DraftAdvisor.buildAdvice(phase, roster)
-                            val fingerprint = roster.fingerprint() + "|" + phase
-                            if (fingerprint != lastText) {
-                                lastText = fingerprint
-                                renderDraftAdvice(advice)
-                                updateNotification("$phase • roster ${roster.picksOwn.size + roster.picksEnemy.size}/10")
+                                val phase = DraftAdvisor.detectPhase(rawText)
+                                val vision = DraftVision.analyze(applicationContext, bitmap, rawText, textLines)
+                                val roster = DraftSessionTracker.update(
+                                    rawText, phase, vision, textLines, bitmap.width, bitmap.height, DraftAdvisor.heroNames
+                                )
+                                val advice = DraftAdvisor.buildAdvice(phase, roster)
+                                val fingerprint = roster.fingerprint() + "|" + phase
+                                if (fingerprint != lastText) {
+                                    lastText = fingerprint
+                                    renderDraftAdvice(advice)
+                                    updateNotification("$phase • roster ${roster.picksOwn.size + roster.picksEnemy.size}/10")
+                                }
+                            } catch (e: Exception) {
+                                setOverlayText("Analisis frame gagal: ${e.javaClass.simpleName}")
+                            } finally {
+                                if (!bitmap.isRecycled) bitmap.recycle()
                             }
                         }
                         .addOnFailureListener {
                             setOverlayText("OCR aktif, tetapi frame ini belum terbaca. Coba pastikan MLBB tidak sedang menampilkan transisi.")
+                            if (!bitmap.isRecycled) bitmap.recycle()
                         }
-                        .addOnCompleteListener { bitmap.recycle() }
                 }
             } catch (_: Exception) {
                 image?.close()
