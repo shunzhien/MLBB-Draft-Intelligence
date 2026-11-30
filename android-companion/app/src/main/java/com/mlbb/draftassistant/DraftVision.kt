@@ -158,7 +158,8 @@ object DraftVision {
         }
 
         val scanPicks = lower.contains("tim lawan memilih") || lower.contains("timmu memilih") ||
-            lower.contains("memilih hero")
+            lower.contains("tim kamu memilih") || lower.contains("opponent is picking") ||
+            lower.contains("your team is picking") || lower.contains("memilih hero")
         // OCR labels below the central hero gallery let us build temporary portrait
         // templates for the heroes actually visible in this draft, not just the seed pack.
         val activeTemplates = loadAssetTemplates(context) + templates + buildGalleryTemplates(bitmap, textLines)
