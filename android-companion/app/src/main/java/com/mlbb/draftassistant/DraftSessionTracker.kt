@@ -7,17 +7,23 @@ data class DraftRosterSnapshot(
     val bansOwn: List<String>,
     val bansEnemy: List<String>,
     val picksOwn: List<String>,
-    val picksEnemy: List<String>
+    val picksEnemy: List<String>,
+    val firstPickSide: String? = null
 ) {
     fun unavailable(): Set<String> = (bansOwn + bansEnemy + picksOwn + picksEnemy).toSet()
-    fun fingerprint(): String = listOf(bansOwn, bansEnemy, picksOwn, picksEnemy).joinToString("|") { it.joinToString(",") }
+    fun fingerprint(): String = listOf(bansOwn, bansEnemy, picksOwn, picksEnemy).joinToString("|") { it.joinToString(",") } +
+        "|first=" + (firstPickSide ?: "?")
 }
 
 object DraftSessionTracker {
+    private data class PendingMatch(val hero: String, val hits: Int)
+
     private val bansOwn = linkedMapOf<Int, String>()
     private val bansEnemy = linkedMapOf<Int, String>()
     private val picksOwn = linkedMapOf<Int, String>()
     private val picksEnemy = linkedMapOf<Int, String>()
+    private val pendingMatches = mutableMapOf<String, PendingMatch>()
+    private var firstPickSide: String? = null
 
     @Synchronized
     fun update(
@@ -35,25 +41,21 @@ object DraftSessionTracker {
             reset()
         }
 
-        mergeVision(vision.bansOwn, bansOwn)
-        mergeVision(vision.bansEnemy, bansEnemy)
-        mergeVision(vision.picksOwn, picksOwn)
-        mergeVision(vision.picksEnemy, picksEnemy)
+        captureFirstPickSide(rawText, textLines, screenWidth)
+
+        // Do not commit a hero from one noisy frame. Require the same match
+        // in the same slot on two consecutive analysed frames.
+        mergeVision(vision.bansOwn, bansOwn, "ban-own", 23)
+        mergeVision(vision.bansEnemy, bansEnemy, "ban-enemy", 23)
+        mergeVision(vision.picksOwn, picksOwn, "pick-own", 20)
+        mergeVision(vision.picksEnemy, picksEnemy, "pick-enemy", 20)
 
         if (phase == "FASE BAN") {
             captureOwnBanAnnouncements(rawText, heroNames)
         }
 
-        if (phase == "LAWAN SEDANG PICK" || phase == "TIM KAMU SEDANG PICK") {
-            captureSelectedHeroText(
-                textLines,
-                if (phase == "LAWAN SEDANG PICK") picksEnemy else picksOwn,
-                screenWidth,
-                screenHeight,
-                heroNames
-            )
-        }
-
+        // Central hero-preview text is intentionally not used as a roster source:
+        // it can be a hover/preview and OCR phase errors can assign it to the wrong side.
         return snapshot()
     }
 
@@ -62,7 +64,8 @@ object DraftSessionTracker {
         bansOwn.toSortedMap().values.toList(),
         bansEnemy.toSortedMap().values.toList(),
         picksOwn.toSortedMap().values.toList(),
-        picksEnemy.toSortedMap().values.toList()
+        picksEnemy.toSortedMap().values.toList(),
+        firstPickSide
     )
 
     @Synchronized
@@ -71,12 +74,72 @@ object DraftSessionTracker {
         bansEnemy.clear()
         picksOwn.clear()
         picksEnemy.clear()
+        pendingMatches.clear()
+        firstPickSide = null
     }
 
-    private fun mergeVision(matches: List<HeroSlotMatch>, target: LinkedHashMap<Int, String>) {
+    private fun captureFirstPickSide(
+        rawText: String,
+        textLines: List<Pair<String, Rect>>,
+        screenWidth: Int
+    ) {
+        val normalized = rawText.lowercase(Locale.ROOT)
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        when {
+            normalized.contains("tim kamu memilih pertama") ||
+                normalized.contains("tim kamu pick pertama") ||
+                normalized.contains("your team picks first") -> {
+                firstPickSide = "TIM"
+                return
+            }
+            normalized.contains("tim lawan memilih pertama") ||
+                normalized.contains("tim lawan pick pertama") ||
+                normalized.contains("opponent picks first") -> {
+                firstPickSide = "LAWAN"
+                return
+            }
+        }
+
+        val marker = textLines.firstOrNull { (text, _) ->
+            val token = text.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+            token == "1st" || token == "first"
+        }
+        if (marker != null) {
+            firstPickSide = if (marker.second.exactCenterX() < screenWidth / 2f) "TIM" else "LAWAN"
+        }
+    }
+
+    private fun mergeVision(
+        matches: List<HeroSlotMatch>,
+        target: LinkedHashMap<Int, String>,
+        keyPrefix: String,
+        maxDistance: Int
+    ) {
         matches.sortedBy { it.distance }.forEach { match ->
-            if (match.index in 1..5 && match.hero.isNotBlank() && match.distance <= 24) {
-                target.putIfAbsent(match.index, match.hero)
+            if (match.index !in 1..5 || match.hero.isBlank()) return@forEach
+            if (match.distance > maxDistance || match.margin < 5) return@forEach
+            if (target.containsKey(match.index)) {
+                pendingMatches.remove("$keyPrefix-${match.index}")
+                return@forEach
+            }
+
+            val alreadyUsed = bansOwn.values + bansEnemy.values + picksOwn.values + picksEnemy.values
+            if (match.hero in alreadyUsed) {
+                pendingMatches.remove("$keyPrefix-${match.index}")
+                return@forEach
+            }
+
+            val key = "$keyPrefix-${match.index}"
+            val previous = pendingMatches[key]
+            val hits = if (previous?.hero == match.hero) previous.hits + 1 else 1
+            pendingMatches[key] = PendingMatch(match.hero, hits)
+
+            if (hits >= 2) {
+                target[match.index] = match.hero
+                pendingMatches.remove(key)
             }
         }
     }
@@ -84,42 +147,15 @@ object DraftSessionTracker {
     private fun captureOwnBanAnnouncements(rawText: String, heroNames: List<String>) {
         val sortedNames = heroNames.sortedByDescending { it.length }
         for (line in rawText.lineSequence()) {
-            val lower = line.lowercase(Locale.ROOT)
-            val marker = lower.indexOf("ban ")
-            if (marker < 0) continue
-            val tail = line.substring(marker + 4).trim()
+            val match = Regex("\\bban\\s*(?:hero\\s*)?[:\\-]?\\s*(.+)", RegexOption.IGNORE_CASE)
+                .find(line) ?: continue
+            val tail = match.groupValues[1].trim()
             val hero = sortedNames.firstOrNull { tail.startsWith(it, ignoreCase = true) } ?: continue
-            if (hero !in bansOwn.values && hero !in bansEnemy.values) {
+            if (hero !in bansOwn.values && hero !in bansEnemy.values &&
+                hero !in picksOwn.values && hero !in picksEnemy.values) {
                 val slot = (1..5).firstOrNull { it !in bansOwn } ?: continue
                 bansOwn[slot] = hero
             }
-        }
-    }
-
-    private fun captureSelectedHeroText(
-        textLines: List<Pair<String, Rect>>,
-        target: LinkedHashMap<Int, String>,
-        screenWidth: Int,
-        screenHeight: Int,
-        heroNames: List<String>
-    ) {
-        val sortedNames = heroNames.sortedByDescending { it.length }
-        for ((rawLine, bounds) in textLines) {
-            val x = bounds.exactCenterX()
-            val y = bounds.exactCenterY()
-            // The selected hero name is rendered over the central hero preview.
-            // Ignore player names, lane labels, the hero gallery, and the overlay edges.
-            if (x < screenWidth * 0.30f || x > screenWidth * 0.72f) continue
-            if (y < screenHeight * 0.40f || y > screenHeight * 0.82f) continue
-            if (bounds.height() < screenHeight * 0.025f) continue
-            val normalized = rawLine.lowercase(Locale.ROOT)
-                .replace(Regex("[^a-z0-9 ]"), " ")
-                .replace(Regex("\\s+"), " ")
-                .trim()
-            val hero = sortedNames.firstOrNull { normalized == it.lowercase(Locale.ROOT) } ?: continue
-            if (hero in target.values || hero in bansOwn.values || hero in bansEnemy.values) continue
-            val slot = (1..5).firstOrNull { it !in target } ?: continue
-            target[slot] = hero
         }
     }
 }
