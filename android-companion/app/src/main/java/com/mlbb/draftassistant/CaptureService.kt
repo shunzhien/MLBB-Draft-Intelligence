@@ -181,7 +181,7 @@ class CaptureService : Service() {
             addView(content)
         }
         panel.addView(headerRow)
-        panel.addView(scroll, LinearLayout.LayoutParams(-1, dp(178)))
+        panel.addView(scroll, LinearLayout.LayoutParams(-1, dp(145)))
 
         val overlayType = if (Build.VERSION.SDK_INT >= 26) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -190,7 +190,7 @@ class CaptureService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
         val params = WindowManager.LayoutParams(
-            dp(205),
+            dp(185),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -267,7 +267,7 @@ class CaptureService : Service() {
         body.visibility = if (collapsed) View.GONE else View.VISIBLE
         scroll.visibility = if (collapsed) View.GONE else View.VISIBLE
         header.text = if (collapsed) "MLBB • TAP UNTUK BUKA" else "MLBB DRAFT • ORIGINAL"
-        params.width = dp(if (collapsed) 132 else 205)
+        params.width = dp(if (collapsed) 120 else 185)
         try { wm.updateViewLayout(panel, params) } catch (_: Exception) {}
     }
 
@@ -410,10 +410,10 @@ class CaptureService : Service() {
                         setOverlayText("Frame capture terbaca, tetapi bitmap tidak dapat diproses.")
                         return@setOnImageAvailableListener
                     }
+                    maskOverlayRegion(bitmap)
                     val input = InputImage.fromBitmap(bitmap, 0)
                     recognizer.process(input)
                         .addOnSuccessListener { result ->
-                            maskOverlayRegion(bitmap)
                             val rawText = result.text
                             val textLines = result.textBlocks.flatMap { block ->
                                 block.lines.mapNotNull { line ->
