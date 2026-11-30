@@ -308,15 +308,83 @@ class CaptureService : Service() {
             val cards = overlayCards ?: return@post
             body.text = "${advice.phase} • ${advice.status}"
             cards.removeAllViews()
-            addIconRow(cards, "BAN • TIM", advice.ownBans, false)
-            addIconRow(cards, "BAN • LAWAN", advice.enemyBans, false)
-            addIconRow(cards, "PICK • TIM", advice.ownPicks, false)
-            addIconRow(cards, "PICK • LAWAN", advice.enemyPicks, false)
-            addIconRow(cards, "COUNTER", advice.counterPicks, false)
-            addIconRow(cards, "SARAN PICK", advice.nextPicks, false)
-            addIconRow(cards, "SARAN BAN", advice.recommendedBans, false)
-            addIconRow(cards, "ITEM", advice.itemSuggestions, true)
+            when (advice.phase) {
+                "FASE BAN" -> {
+                    addIconRow(cards, "PRIORITAS BAN", advice.recommendedBans, false)
+                    addRosterIconRow(cards, "RIWAYAT BAN • KITA / LAWAN", advice.ownBans, advice.enemyBans)
+                    addIconRow(cards, "CALON PICK", advice.nextPicks, false)
+                    addRosterIconRow(cards, "PICK TERSIMPAN • KITA / LAWAN", advice.ownPicks, advice.enemyPicks)
+                }
+                "LAWAN SEDANG PICK", "TIM KAMU SEDANG PICK", "FASE PICK" -> {
+                    addIconRow(cards, "COUNTER PICK", advice.counterPicks, false)
+                    addIconRow(cards, "REKOMENDASI PICK", advice.nextPicks, false)
+                    addRosterIconRow(cards, "PICK TERSIMPAN • KITA / LAWAN", advice.ownPicks, advice.enemyPicks)
+                    addRosterIconRow(cards, "RIWAYAT BAN • KITA / LAWAN", advice.ownBans, advice.enemyBans)
+                    addIconRow(cards, "ITEM SITUASIONAL", advice.itemSuggestions, true)
+                }
+                else -> {
+                    addIconRow(cards, "SARAN ITEM / BUILD", advice.itemSuggestions, true)
+                    addRosterIconRow(cards, "PICK TERSIMPAN • KITA / LAWAN", advice.ownPicks, advice.enemyPicks)
+                    addRosterIconRow(cards, "RIWAYAT BAN • KITA / LAWAN", advice.ownBans, advice.enemyBans)
+                }
+            }
         }
+    }
+
+    private fun addRosterIconRow(parent: LinearLayout, title: String, own: List<String>, enemy: List<String>) {
+        parent.addView(TextView(this).apply {
+            text = title
+            textSize = 8.5f
+            setTextColor(Color.rgb(128, 190, 255))
+            setPadding(dp(2), dp(4), dp(2), dp(2))
+        })
+        val horizontal = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+        }
+        val strip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val entries = own.map { it to "K" } + enemy.map { it to "L" }
+        if (entries.isEmpty()) {
+            strip.addView(TextView(this).apply {
+                text = "Belum ada hero tersimpan"
+                textSize = 8.5f
+                setTextColor(Color.LTGRAY)
+                setPadding(dp(3), dp(2), dp(3), dp(3))
+            })
+        } else {
+            entries.take(10).forEach { (name, side) ->
+                val chip = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(2), dp(1), dp(2), dp(2))
+                }
+                val icon = ImageView(this)
+                val resourceId = HeroIconAssets.heroDrawable(this, name)
+                if (resourceId != 0) {
+                    icon.setImageResource(resourceId)
+                    icon.scaleType = ImageView.ScaleType.CENTER_CROP
+                }
+                icon.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(5).toFloat()
+                    setStroke(dp(2), if (side == "K") Color.rgb(55, 160, 255) else Color.rgb(245, 90, 105))
+                }
+                chip.addView(icon, LinearLayout.LayoutParams(dp(32), dp(32)))
+                chip.addView(TextView(this).apply {
+                    text = "$side ${if (name.length > 7) name.take(6) + "…" else name}"
+                    textSize = 7f
+                    maxLines = 1
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(dp(44), -2))
+                strip.addView(chip, LinearLayout.LayoutParams(dp(46), -2))
+            }
+        }
+        horizontal.addView(strip)
+        parent.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun addIconRow(parent: LinearLayout, title: String, names: List<String>, isItem: Boolean) {
@@ -344,7 +412,7 @@ class CaptureService : Service() {
                 setPadding(dp(3), dp(2), dp(3), dp(3))
             })
         } else {
-            names.take(5).forEach { name ->
+            names.take(4).forEach { name ->
                 val chip = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
