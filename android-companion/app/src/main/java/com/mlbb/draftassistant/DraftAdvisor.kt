@@ -10,7 +10,8 @@ data class DraftAdvice(
     val counterPicks: List<String>,
     val nextPicks: List<String>,
     val itemSuggestions: List<String>,
-    val status: String
+    val status: String,
+    val firstPickSide: String? = null
 )
 
 object DraftAdvisor {
@@ -223,7 +224,8 @@ object DraftAdvisor {
             counterPicks = counterPicks,
             nextPicks = nextPicks,
             itemSuggestions = itemSuggestions,
-            status = status
+            status = status,
+            firstPickSide = roster.firstPickSide
         )
     }
 
