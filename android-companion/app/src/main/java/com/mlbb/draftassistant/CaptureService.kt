@@ -426,7 +426,7 @@ class CaptureService : Service() {
                                 rawText, phase, vision, textLines, bitmap.width, bitmap.height, DraftAdvisor.heroNames
                             )
                             val advice = DraftAdvisor.buildAdvice(phase, roster)
-                            val fingerprint = rawText + "|" + roster.fingerprint() + "|" + phase
+                            val fingerprint = roster.fingerprint() + "|" + phase
                             if (fingerprint != lastText) {
                                 lastText = fingerprint
                                 renderDraftAdvice(advice)
