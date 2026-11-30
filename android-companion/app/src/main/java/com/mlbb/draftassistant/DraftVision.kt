@@ -13,12 +13,13 @@ data class HeroSlotMatch(
     val side: String,
     val slot: String,
     val index: Int,
-    val distance: Int
+    val distance: Int,
+    val margin: Int = 0
 ) {
     val confidence: String
         get() = when {
-            distance <= 10 -> "tinggi"
-            distance <= 14 -> "sedang"
+            distance <= 9 && margin >= 10 -> "tinggi"
+            distance <= 15 && margin >= 5 -> "sedang"
             else -> "rendah"
         }
 }
@@ -117,6 +118,7 @@ object DraftVision {
     )
 
     @Volatile private var assetTemplatesCache: List<Template>? = null
+    private val galleryTemplateCache = linkedMapOf<String, Template>()
 
     private val templates: List<Template> by lazy {
         templateHex.flatMap { (name, hashes) ->
@@ -136,24 +138,23 @@ object DraftVision {
             lower.contains("memilih hero")
         if (!isDraft) return DraftVisionSnapshot(emptyList(), emptyList(), emptyList(), emptyList())
 
-        val banLeftX = listOf(110f, 182f, 254f, 326f, 398f)
-        val banRightX = listOf(1135f, 1207f, 1279f, 1351f, 1423f)
+        val banLeftX = listOf(91f, 181f, 253f, 340f, 431f)
+        val banRightX = listOf(1135f, 1210f, 1281f, 1353f, 1427f)
         val banLeft = banLeftX.mapIndexed { i, x ->
-            Region("TIM", "BAN", i + 1, x, 30f, 58f, 58f)
+            Region("TIM", "BAN", i + 1, x, 30f, 52f, 52f)
         }
         val banRight = banRightX.mapIndexed { i, x ->
-            Region("LAWAN", "BAN", i + 1, x, 30f, 58f, 58f)
+            Region("LAWAN", "BAN", i + 1, x, 30f, 52f, 52f)
         }
 
         // The selected-hero portraits are in the far-left team roster and far-right
         // opponent roster. The old x=190/x=1400 crops missed the avatar centers.
-        val ownPickY = listOf(111f, 218f, 324f, 430f, 536f)
-        val enemyPickY = listOf(145f, 250f, 355f, 460f, 565f)
-        val pickLeft = ownPickY.mapIndexed { i, y ->
-            Region("TIM", "PICK", i + 1, 132f, y, 78f, 78f)
+        val pickY = listOf(124f, 230f, 337f, 444f, 551f)
+        val pickLeft = pickY.mapIndexed { i, y ->
+            Region("TIM", "PICK", i + 1, 122f, y, 78f, 82f)
         }
-        val pickRight = enemyPickY.mapIndexed { i, y ->
-            Region("LAWAN", "PICK", i + 1, 1465f, y, 118f, 108f)
+        val pickRight = pickY.mapIndexed { i, y ->
+            Region("LAWAN", "PICK", i + 1, 1444f, y, 92f, 92f)
         }
 
         val scanPicks = lower.contains("tim lawan memilih") || lower.contains("timmu memilih") ||
@@ -162,10 +163,10 @@ object DraftVision {
         // templates for the heroes actually visible in this draft, not just the seed pack.
         val activeTemplates = loadAssetTemplates(context) + templates + buildGalleryTemplates(bitmap, textLines)
         return DraftVisionSnapshot(
-            scanRegions(bitmap, banLeft, activeTemplates, 24),
-            scanRegions(bitmap, banRight, activeTemplates, 24),
-            if (scanPicks) scanRegions(bitmap, pickLeft, activeTemplates, 23) else emptyList(),
-            if (scanPicks) scanRegions(bitmap, pickRight, activeTemplates, 23) else emptyList()
+            scanRegions(bitmap, banLeft, activeTemplates, 18),
+            scanRegions(bitmap, banRight, activeTemplates, 18),
+            if (scanPicks) scanRegions(bitmap, pickLeft, activeTemplates, 18) else emptyList(),
+            if (scanPicks) scanRegions(bitmap, pickRight, activeTemplates, 18) else emptyList()
         )
     }
 
@@ -173,7 +174,7 @@ object DraftVision {
         assetTemplatesCache?.let { return it }
         synchronized(this) {
             assetTemplatesCache?.let { return it }
-            val loaded = DraftAdvisor.heroNames.mapNotNull { hero ->
+            val loaded = heroNameCatalog.mapNotNull { hero ->
                 val id = HeroIconAssets.heroDrawable(context, hero)
                 if (id == 0) return@mapNotNull null
                 val icon = BitmapFactory.decodeResource(context.resources, id) ?: return@mapNotNull null
@@ -191,23 +192,42 @@ object DraftVision {
     private fun buildGalleryTemplates(bitmap: Bitmap, textLines: List<Pair<String, Rect>>): List<Template> {
         val sx = bitmap.width / REF_WIDTH
         val sy = bitmap.height / REF_HEIGHT
-        val result = mutableListOf<Template>()
+        val candidates = mutableListOf<Pair<String, Rect>>()
         for ((rawLabel, bounds) in textLines) {
             val label = rawLabel.trim().replace(Regex("^[^A-Za-z]+"), "").replace(Regex("[^A-Za-z0-9 .'-]"), "").trim()
             val heroName = heroNameCatalog.firstOrNull {
                 label.equals(it, ignoreCase = true) || label.endsWith(it, ignoreCase = true)
             } ?: continue
             val centerX = bounds.exactCenterX() / sx
-            val centerY = (bounds.top.toFloat() - 53f * sy) / sy
-            val region = Region("GALLERY", "TEMPLATE", result.size + 1, centerX, centerY, 72f, 72f)
-            val crop = cropRegion(bitmap, region) ?: continue
-            try {
-                result.add(Template(heroName, perceptualHashes(crop)))
-            } finally {
-                crop.recycle()
+            val top = bounds.top / sy
+            val textHeight = bounds.height() / sy
+            // Gallery labels sit below the central hero grid. Exclude the large selected-hero
+            // title and the side player-name labels; otherwise a 3D preview was cached as a
+            // portrait template and then falsely identified as a different player's pick.
+            if (centerX !in 300f..1235f) continue
+            if (top !in 175f..510f || textHeight !in 7f..25f) continue
+            candidates.add(heroName to bounds)
+        }
+
+        // A real gallery screen contains several hero labels. One isolated hero name is
+        // not enough evidence that the gallery is visible.
+        if (candidates.map { it.first }.distinct().size >= 3) {
+            synchronized(galleryTemplateCache) {
+                for ((heroName, bounds) in candidates) {
+                    if (galleryTemplateCache.containsKey(heroName)) continue
+                    val centerX = bounds.exactCenterX() / sx
+                    val centerY = (bounds.top.toFloat() - 53f * sy) / sy
+                    val region = Region("GALLERY", "TEMPLATE", galleryTemplateCache.size + 1, centerX, centerY, 72f, 72f)
+                    val crop = cropRegion(bitmap, region) ?: continue
+                    try {
+                        galleryTemplateCache[heroName] = Template(heroName, perceptualHashes(crop))
+                    } finally {
+                        crop.recycle()
+                    }
+                }
             }
         }
-        return result.distinctBy { it.name }
+        return synchronized(galleryTemplateCache) { galleryTemplateCache.values.toList() }
     }
 
     private fun scanRegions(
@@ -216,28 +236,27 @@ object DraftVision {
         candidateTemplates: List<Template>,
         maxDistance: Int
     ): List<HeroSlotMatch> {
+        val groupedTemplates = candidateTemplates.groupBy { it.name }
         val found = mutableListOf<HeroSlotMatch>()
         for (region in regions) {
             val crop = cropRegion(bitmap, region) ?: continue
             try {
                 val sourceHashes = perceptualHashes(crop)
-                val ranked = candidateTemplates.groupBy { it.name }
-                    .map { (name, refs) ->
-                        val distance = sourceHashes.minOf { sourceHash ->
-                            refs.minOf { template ->
-                                template.hashes.minOf { java.lang.Long.bitCount(sourceHash xor it) }
-                            }
+                val ranked = groupedTemplates.map { (name, refs) ->
+                    val distance = sourceHashes.minOf { sourceHash ->
+                        refs.minOf { template ->
+                            template.hashes.minOf { java.lang.Long.bitCount(sourceHash xor it) }
                         }
-                        name to distance
                     }
-                    .sortedBy { it.second }
+                    name to distance
+                }.sortedBy { it.second }
                 val best = ranked.firstOrNull()
                 val runnerUp = ranked.getOrNull(1)
                 if (best != null && best.second <= maxDistance) {
                     val margin = runnerUp?.let { it.second - best.second } ?: 64
-                    // Skip visually ambiguous matches rather than inventing a hero identity.
-                    if (margin >= 3) {
-                        found.add(HeroSlotMatch(best.first, region.side, region.slot, region.index, best.second))
+                    // Require a clear visual lead; broad thresholds produced false heroes.
+                    if (margin >= 5) {
+                        found.add(HeroSlotMatch(best.first, region.side, region.slot, region.index, best.second, margin))
                     }
                 }
             } finally {
