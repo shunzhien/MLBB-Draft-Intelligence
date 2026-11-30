@@ -1,5 +1,18 @@
 package com.mlbb.draftassistant
 
+data class DraftAdvice(
+    val phase: String,
+    val ownBans: List<String>,
+    val enemyBans: List<String>,
+    val ownPicks: List<String>,
+    val enemyPicks: List<String>,
+    val recommendedBans: List<String>,
+    val counterPicks: List<String>,
+    val nextPicks: List<String>,
+    val itemSuggestions: List<String>,
+    val status: String
+)
+
 object DraftAdvisor {
     private data class Hero(val name: String, val lane: String, val tags: Set<String>)
     private val heroes = listOf(
@@ -73,6 +86,8 @@ object DraftAdvisor {
         Hero("Atlas", "Roam", setOf("tank", "engage", "control"))
     )
 
+    val heroNames: List<String> get() = heroes.map { it.name }
+
     private val counters = mapOf(
         "Estes" to listOf("Ixia", "Beatrix", "Sora"),
         "Belerick" to listOf("Lesley", "Natalia", "X.Borg"),
@@ -122,11 +137,9 @@ object DraftAdvisor {
         "Hirara" to listOf("Hunter Strike", "Sky Piercer", "War Axe")
     )
 
-    fun analyze(raw: String): String = analyze(raw, DraftVisionSnapshot(emptyList(), emptyList(), emptyList(), emptyList()))
-
-    fun analyze(raw: String, vision: DraftVisionSnapshot): String {
+    fun detectPhase(raw: String): String {
         val text = raw.lowercase()
-        val phase = when {
+        return when {
             text.contains("fase ban") || text.contains("ban phase") -> "FASE BAN"
             text.contains("tim lawan memilih") || text.contains("opponent is picking") -> "LAWAN SEDANG PICK"
             text.contains("timmu memilih") || text.contains("your team is picking") -> "TIM KAMU SEDANG PICK"
@@ -137,73 +150,90 @@ object DraftAdvisor {
             text.contains("boots") || text.contains("physical attack") || text.contains("magic power") -> "DALAM PERTANDINGAN"
             else -> "LAYAR MLBB TERBACA"
         }
-        val isDraftPhase = phase == "FASE BAN" || phase == "LAWAN SEDANG PICK" ||
-            phase == "TIM KAMU SEDANG PICK" || phase == "FASE PICK"
-        // Do not mistake names in the central hero gallery for selected picks.
-        // Only visual slot candidates may drive draft counter recommendations.
-        val detected = if (isDraftPhase) {
-            vision.picksEnemy.sortedBy { it.distance }.map { it.hero }.distinct()
-        } else {
-            heroes.map { it.name }.distinct().filter { raw.contains(it, ignoreCase = true) }
+    }
+
+    fun buildAdvice(phase: String, roster: DraftRosterSnapshot): DraftAdvice {
+        val unavailable = roster.unavailable()
+        val recommendedBans = banMeta.map { it.substringBefore(" —") }
+            .filterNot { it in unavailable }
+            .take(3)
+
+        val counterPicks = roster.picksEnemy
+            .flatMap { counters[it].orEmpty() }
+            .distinct()
+            .filterNot { it in unavailable }
+            .take(4)
+
+        val flexPicks = listOf("Sora", "Hirara", "Belerick", "Obsidia", "Nolan", "Khufra", "Kalea")
+            .filterNot { it in unavailable }
+        val nextPicks = (counterPicks + flexPicks)
+            .distinct()
+            .filterNot { it in unavailable }
+            .take(4)
+
+        val items = linkedSetOf<String>()
+        val ownCoreHero = roster.picksOwn.firstOrNull { coreBuilds.containsKey(it) }
+        if (ownCoreHero != null) {
+            coreBuilds[ownCoreHero].orEmpty().forEach { items.add(it) }
         }
-        val out = StringBuilder()
-        out.append("ORIGINAL SERVER • PATCH 2.2.23\n")
-        out.append("$phase\n")
-        out.append("────────────────\n")
-        if (isDraftPhase) {
-            out.append(vision.summary()).append("\n\n")
+        val enemy = roster.picksEnemy.toSet()
+        if (enemy.any { it in setOf("Estes", "Floryn", "Rafaela", "Minotaur", "Masha", "Fredrinn", "Uranus", "Alice") }) {
+            items.add("Dominance Ice")
+            items.add("Sea Halberd")
         }
-        if (detected.isNotEmpty()) {
-            out.append("HERO YANG TERBACA: ${detected.take(5).joinToString(", ")}\n\n")
-            val counterNames = detected.flatMap { counters[it].orEmpty() }.distinct().filter { it !in detected }.take(4)
-            if (counterNames.isNotEmpty()) {
-                out.append("OPSIONAL COUNTER PICK:\n")
-                counterNames.forEachIndexed { i, name -> out.append("${i + 1}. $name\n") }
-                out.append("\n")
-            }
-        } else if (isDraftPhase) {
-            out.append("Pick lawan belum teridentifikasi dengan cukup yakin. Nama di galeri tengah tidak dianggap sebagai pick.\n\n")
-        } else {
-            out.append("Nama hero belum terbaca dari teks layar.\n\n")
+        if (enemy.any { it in setOf("Claude", "Bruno", "Hanabi", "Irithel", "Obsidia", "Moskov", "Miya") }) {
+            items.add("Blade Armor")
+            items.add("Antique Cuirass")
         }
-        val alreadyBanned = (vision.bansOwn + vision.bansEnemy).map { it.hero }.toSet()
-        val suggestedBans = banMeta.filterNot { it.substringBefore(" —") in alreadyBanned }.take(3)
-        out.append("PRIORITAS BAN DISARANKAN • SNAPSHOT MYTHIC 29 NOV 2026:\n")
-        if (suggestedBans.isEmpty()) {
-            out.append("Tidak ada kandidat tambahan dari snapshot ini.\n")
-        } else {
-            suggestedBans.forEachIndexed { i, item -> out.append("${i + 1}. $item\n") }
+        if (enemy.any { it in setOf("Hirara", "Aurora", "Valir", "Xavier", "Lunox", "Zhask", "Eudora", "Gusion") }) {
+            items.add("Athena's Shield")
+            items.add("Radiant Armor")
         }
-        out.append("\nSARAN PICK PER LANE (REFERENSI):\n")
-        out.append("EXP: Sun / Masha / Argus\n")
-        out.append("Jungle: Hirara / Nolan / Saber\n")
-        out.append("Mid: Eudora / Valir / Xavier\n")
-        out.append("Gold: Obsidia / Hanabi / Bruno\n")
-        out.append("Roam: Estes / Belerick / Minotaur\n")
-        val buildHero = detected.firstOrNull { coreBuilds.containsKey(it) }
-        if (buildHero != null) {
-            out.append("\nCORE BUILD REFERENSI • $buildHero:\n")
-            coreBuilds[buildHero].orEmpty().forEach { out.append("• $it\n") }
+        if (enemy.any { it in setOf("Fredrinn", "Belerick", "Gloo", "Barats", "Edith", "Hylos", "Uranus") }) {
+            items.add("Malefic Roar")
+            items.add("Divine Glaive")
         }
-        out.append("\nSARAN ITEM SITUASIONAL:\n")
-        val items = mutableListOf<String>()
-        if (detected.any { it in setOf("Estes", "Floryn", "Rafaela", "Minotaur", "Masha", "Fredrinn") }) {
-            items.add("Dominance Ice / Sea Halberd / Necklace of Durance — pertimbangkan anti-heal")
+        val itemSuggestions = items.take(4)
+
+        val status = when {
+            phase == "FASE BAN" && (roster.bansOwn.isNotEmpty() || roster.bansEnemy.isNotEmpty()) -> "Ban tersimpan otomatis"
+            phase == "FASE BAN" -> "Menunggu ban terbaca"
+            phase == "LAWAN SEDANG PICK" && roster.picksEnemy.isEmpty() -> "Menunggu hero lawan terdeteksi"
+            phase == "TIM KAMU SEDANG PICK" && roster.picksEnemy.isNotEmpty() -> "Counter diperbarui dari pick lawan"
+            phase == "TIM KAMU SEDANG PICK" -> "Saran pick fleksibel"
+            phase == "DALAM PERTANDINGAN" || phase == "MENU ITEM / BUILD" -> "Build menyesuaikan komposisi lawan"
+            else -> "Roster draft disimpan selama sesi"
         }
-        if (detected.any { it in setOf("Claude", "Bruno", "Hanabi", "Irithel", "Obsidia") }) {
-            items.add("Blade Armor / Antique Cuirass — pertimbangkan pertahanan terhadap basic attack/physical")
+
+        return DraftAdvice(
+            phase = phase,
+            ownBans = roster.bansOwn,
+            enemyBans = roster.bansEnemy,
+            ownPicks = roster.picksOwn,
+            enemyPicks = roster.picksEnemy,
+            recommendedBans = recommendedBans,
+            counterPicks = counterPicks,
+            nextPicks = nextPicks,
+            itemSuggestions = itemSuggestions,
+            status = status
+        )
+    }
+
+    fun analyze(raw: String, vision: DraftVisionSnapshot): String {
+        val phase = detectPhase(raw)
+        val roster = DraftSessionTracker.update(raw, phase, vision, emptyList(), 1536, 716, heroNames)
+        val advice = buildAdvice(phase, roster)
+        return buildString {
+            append("ORIGINAL SERVER • PATCH 2.2.23\\n")
+            append(advice.phase).append(" • ").append(advice.status).append("\\n")
+            append("BAN TIM: ").append(advice.ownBans.joinToString().ifBlank { "—" }).append("\\n")
+            append("BAN LAWAN: ").append(advice.enemyBans.joinToString().ifBlank { "—" }).append("\\n")
+            append("PICK TIM: ").append(advice.ownPicks.joinToString().ifBlank { "—" }).append("\\n")
+            append("PICK LAWAN: ").append(advice.enemyPicks.joinToString().ifBlank { "—" }).append("\\n")
+            append("COUNTER: ").append(advice.counterPicks.joinToString().ifBlank { "menunggu pick lawan" }).append("\\n")
+            append("SARAN PICK: ").append(advice.nextPicks.joinToString()).append("\\n")
+            append("BAN: ").append(advice.recommendedBans.joinToString()).append("\\n")
+            append("ITEM: ").append(advice.itemSuggestions.joinToString())
         }
-        if (detected.any { it in setOf("Hirara", "Aurora", "Valir", "Xavier", "Lunox", "Zhask") }) {
-            items.add("Athena's Shield atau Radiant Armor — sesuaikan burst vs magic damage berkelanjutan")
-        }
-        if (detected.any { it in setOf("Fredrinn", "Belerick", "Gloo", "Barats", "Edith") }) {
-            items.add("Malefic Roar / Divine Glaive — pertimbangkan penetrasi saat menghadapi frontline tebal")
-        }
-        if (items.isEmpty()) {
-            items.add("Tunggu komposisi musuh terbaca; pilih defense sesuai sumber damage dan efek lawan.")
-        }
-        items.take(3).forEach { out.append("• $it\n") }
-        out.append("\nCatatan: pencocokan portrait masih beta dan hanya mencakup hero yang ada di paket template. Kandidat visual bukan identifikasi pasti. Statistik ban adalah snapshot repo, bukan data live. Verifikasi semua saran sebelum mengikuti.")
-        return out.toString()
     }
 }
