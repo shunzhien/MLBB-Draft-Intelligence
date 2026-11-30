@@ -88,7 +88,7 @@ object DraftAdvisor {
 
     val heroNames: List<String> get() = heroes.map { it.name }
 
-    private val counters = mapOf(
+    private val counters = listOf(
         "Estes" to listOf("Ixia", "Beatrix", "Sora"),
         "Belerick" to listOf("Lesley", "Natalia", "X.Borg"),
         "Sun" to listOf("Natan", "Joy", "Ruby"),
@@ -117,7 +117,7 @@ object DraftAdvisor {
         "Nolan" to listOf("Khufra", "Minsitthar", "Kaja"),
         "Aldous" to listOf("Kaja", "Franco", "Khufra"),
         "Bruno" to listOf("Lolita", "Saber", "Khufra")
-    )
+    ).groupBy({ it.first }, { it.second }).mapValues { (_, lists) -> lists.flatten().distinct() }
 
     // Mythic-only ranked snapshot, patch 2.2.23, 29 Nov 2026.
     private val banMeta = listOf(
@@ -132,9 +132,17 @@ object DraftAdvisor {
         "Estes" to listOf("Flask of the Oasis", "Enchanted Talisman", "Fleeting Time"),
         "Belerick" to listOf("Thunder Belt", "Dominance Ice", "Guardian Helmet"),
         "Sun" to listOf("Corrosion Scythe", "Golden Staff", "Demon Hunter Sword"),
-        "Obsidia" to listOf("Windtalker", "Haas' Claws", "Sky Piercer"),
+        "Obsidia" to listOf("Windtalker", "Haas's Claws", "Sky Piercer"),
         "Gloo" to listOf("Cursed Helmet", "Glowing Wand", "Oracle"),
-        "Hirara" to listOf("Hunter Strike", "Sky Piercer", "War Axe")
+        "Hirara" to listOf("Hunter Strike", "Sky Piercer", "War Axe"),
+        "Lukas" to listOf("Tough Boots", "War Axe", "Queen's Wings", "Hunter Strike", "Blade of Despair", "Immortality"),
+        "Freya" to listOf("Swift Boots", "Corrosion Scythe", "Golden Staff", "Demon Hunter Sword", "Malefic Roar", "Wind of Nature"),
+        "Aurora" to listOf("Arcane Boots", "Genius Wand", "Lightning Truncheon", "Holy Crystal", "Divine Glaive", "Winter Crown"),
+        "Kaja" to listOf("Tough Boots", "Fleeting Time", "Dominance Ice", "Glowing Wand", "Immortality", "Athena's Shield"),
+        "Fanny" to listOf("Tough Boots", "Blade of the Heptaseas", "Hunter Strike", "Malefic Roar", "Blade of Despair", "Immortality"),
+        "Marcel" to listOf("Tough Boots", "Dominance Ice", "Thunder Belt", "Oracle", "Athena's Shield", "Immortality"),
+        "Barats" to listOf("Tough Boots", "Thunder Belt", "Cursed Helmet", "Guardian Helmet", "Dominance Ice", "Immortality"),
+        "Zetian" to listOf("Arcane Boots", "Genius Wand", "Lightning Truncheon", "Holy Crystal", "Divine Glaive", "Winter Crown")
     )
 
     fun detectPhase(raw: String): String {
